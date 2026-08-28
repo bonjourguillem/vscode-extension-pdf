@@ -76,7 +76,7 @@ export class PdfPreview extends Disposable {
     this.update();
   }
 
-  private reload(): void {
+  public reload(): void {
     if (this._previewState !== 'Disposed') {
       this.webviewEditor.webview.postMessage({ type: 'reload' });
     }
@@ -369,6 +369,9 @@ export class PdfPreview extends Disposable {
                 <span id="numPages" class="toolbarLabel"></span>
               </div>
               <div id="toolbarViewerRight">
+                <button id="refresh" class="toolbarButton" title="Refresh PDF (Cmd+R)" tabindex="47">
+                  <span>Refresh PDF</span>
+                </button>
               <div style="display:none;">
                 <button id="openFile" class="toolbarButton hiddenLargeView" title="Open File" tabindex="31" data-l10n-id="open_file">
                   <span data-l10n-id="open_file_label">Open</span>

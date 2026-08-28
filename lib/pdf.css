@@ -1,4 +1,5 @@
-html, body {
+html,
+body {
   margin: 0;
   padding: 0;
   width: 100%;
@@ -11,4 +12,9 @@ html, body {
   position: absolute;
   width: 100%;
   height: 100%;
+}
+
+#refresh::before {
+  -webkit-mask-image: url(web/images/toolbarButton-refresh.svg);
+  mask-image: url(web/images/toolbarButton-refresh.svg);
 }

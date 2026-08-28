@@ -43,6 +43,12 @@ export class PdfCustomProvider implements vscode.CustomReadonlyEditorProvider {
     return this._activePreview;
   }
 
+  public refreshActivePreview(): void {
+    if (this._activePreview) {
+      this._activePreview.reload();
+    }
+  }
+
   private setActivePreview(value: PdfPreview | undefined): void {
     this._activePreview = value;
   }
