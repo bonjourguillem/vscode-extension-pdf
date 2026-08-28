@@ -18,3 +18,96 @@ body {
   -webkit-mask-image: url(web/images/toolbarButton-refresh.svg);
   mask-image: url(web/images/toolbarButton-refresh.svg);
 }
+
+/* Keep the document controls compact so the PDF gets more vertical space. */
+:root {
+  --pdf-preview-toolbar-height: 20px;
+}
+
+#toolbarContainer,
+#toolbarViewer,
+#toolbarSidebar {
+  height: var(--pdf-preview-toolbar-height);
+}
+
+#viewerContainer,
+#sidebarContainer {
+  top: var(--pdf-preview-toolbar-height);
+}
+
+#sidebarContent,
+.findbar,
+.secondaryToolbar,
+.editorParamsToolbar {
+  top: var(--pdf-preview-toolbar-height);
+}
+
+#toolbarViewer .toolbarButton,
+#toolbarSidebar .toolbarButton,
+#toolbarViewer .dropdownToolbarButton {
+  width: 18px;
+  height: 18px;
+  margin: 1px;
+  padding: 0;
+}
+
+#toolbarViewer .toolbarButton::before,
+#toolbarSidebar .toolbarButton::before,
+#toolbarViewer .dropdownToolbarButton::after {
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+}
+
+#toolbarViewer .splitToolbarButton,
+#toolbarSidebar .splitToolbarButton {
+  margin: 1px;
+}
+
+#toolbarViewer .splitToolbarButtonSeparator,
+#toolbarSidebar .splitToolbarButtonSeparator {
+  height: 14px;
+  margin: 2px 0;
+}
+
+#toolbarViewer .toolbarButtonSpacer {
+  width: 12px;
+}
+
+#toolbarViewer .verticalToolbarSeparator,
+#toolbarSidebar .verticalToolbarSeparator {
+  height: 14px;
+  margin: 3px 1px;
+}
+
+#toolbarViewer .dropdownToolbarButton {
+  width: var(--scale-select-width);
+}
+
+#toolbarViewer .dropdownToolbarButton > select {
+  height: 18px;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 11px;
+}
+
+#toolbarViewer .dropdownToolbarButton::after {
+  right: 3px;
+  left: auto;
+}
+
+#toolbarViewer .toolbarField {
+  height: 18px;
+  margin: 1px 0;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+#toolbarViewer .toolbarLabel {
+  margin: 1px;
+  padding: 2px 3px;
+  font-size: 11px;
+  line-height: 14px;
+}

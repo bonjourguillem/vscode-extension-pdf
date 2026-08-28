@@ -2,7 +2,7 @@
 	"name": "pdf-local",
 	"displayName": "vscode-pdf (local sidebar fix)",
   "description": "Display pdf file in VSCode.",
-	"version": "1.2.4",
+	"version": "1.2.5",
 	"publisher": "guillemmassague",
   "engines": {
     "vscode": "^1.46.0"
