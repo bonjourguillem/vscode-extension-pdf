@@ -8,6 +8,8 @@
   records in a multi-candidate result.
 - Refine PDF selections to original LaTeX character spans with bounded,
   macro-aware text matching and conservative fallbacks.
+- Extend exact source matches over the minimal closing braces needed to keep
+  nested groups balanced, without consuming unselected punctuation or row syntax.
 - Add a reusable `LATEX_SETUP.md` checklist for new LaTeX projects.
 
 ## 1.4.1 (2026/08/31)

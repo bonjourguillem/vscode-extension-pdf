@@ -54,6 +54,71 @@ The pair is $\pair{m}{n}$.
     );
   });
 
+  test('closes a superscript group without including trailing row syntax', () => {
+    const source = String.raw`  h(c^\A)&=c^{\mathcal B},\\`;
+    const match = findLatexSourceMatch(source, 'h(cᴬ) = cᴮ', 1, 1);
+
+    assert.ok(match);
+    assert.strictEqual(match.exact, true);
+    assert.strictEqual(
+      source.slice(match.startOffset, match.endOffset),
+      String.raw`h(c^\A)&=c^{\mathcal B}`,
+    );
+  });
+
+  test('closes nested script groups', () => {
+    const source = String.raw`x_{\mathrm{foo}}+1`;
+    const match = findLatexSourceMatch(source, 'xfoo', 1, 1);
+
+    assert.ok(match);
+    assert.strictEqual(
+      source.slice(match.startOffset, match.endOffset),
+      String.raw`x_{\mathrm{foo}}`,
+    );
+  });
+
+  test('allows whitespace before a required closing group', () => {
+    const source = String.raw`yx^{\mathcal B   },`;
+    const match = findLatexSourceMatch(source, 'yxᴮ', 1, 1);
+
+    assert.ok(match);
+    assert.strictEqual(
+      source.slice(match.startOffset, match.endOffset),
+      String.raw`yx^{\mathcal B   }`,
+    );
+  });
+
+  test('ignores escaped and commented braces while balancing', () => {
+    const source = String.raw`\{x\}; x^{a% } is a comment
+b},`;
+
+    const escaped = findLatexSourceMatch(source, '{x}', 1, 1);
+    assert.ok(escaped);
+    assert.strictEqual(
+      source.slice(escaped.startOffset, escaped.endOffset),
+      String.raw`\{x\}`,
+    );
+
+    const commented = findLatexSourceMatch(source, 'xab', 1, 2);
+    assert.ok(commented);
+    assert.strictEqual(
+      source.slice(commented.startOffset, commented.endOffset),
+      String.raw`x^{a% } is a comment
+b}`,
+    );
+  });
+
+  test('does not consume a closing group opened before the match', () => {
+    const source = String.raw`c^{\mathcal ABC},`;
+    const match = findLatexSourceMatch(source, 'ABC', 1, 1);
+
+    assert.ok(match);
+    assert.strictEqual(
+      source.slice(match.startOffset, match.endOffset),
+      String.raw`\mathcal ABC`,
+    );
+  });
+
   test('normalizes common PDF extraction differences', () => {
     assert.strictEqual(
       normalizePdfSelection('  N² — “regular”…  '),

@@ -108,9 +108,12 @@ that cross LaTeX input files produce one block per file.
 
 The extension refines SyncTeX lines by comparing selected PDF text with normalized
 nearby LaTeX. It handles common math commands, formatting, punctuation, and macros
-declared in the same source file. TeX is not fully reversible, however. Generated
-text, imported package macros, bibliographies, references, floats, and selections
-spanning input files can still produce a line-level result.
+declared in the same source file. For an exact match, it also includes the minimal
+closing braces required by groups opened inside the matched source span. It does not
+invent math delimiters or include following punctuation and row terminators merely to
+make a fragment standalone. TeX is not fully reversible, however. Generated text,
+imported package macros, bibliographies, references, floats, and selections spanning
+input files can still produce a line-level result.
 
 ### The PDF selection text differs from the source
 

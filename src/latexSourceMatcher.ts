@@ -3,6 +3,7 @@ const MINIMUM_MATCH_LENGTH = 3;
 const MAX_APPROXIMATE_SPAN_LINES = 12;
 const APPROXIMATE_MATCH_THRESHOLD = 0.82;
 const MAX_MACRO_EXPANSION_DEPTH = 12;
+const MAX_BALANCE_EXTENSION = 4096;
 
 interface SourceSpan {
   start: number;
@@ -725,6 +726,86 @@ function trimSourceSpan(
   return { start: trimmedStart, end: trimmedEnd };
 }
 
+function isEscapedAt(source: string, index: number): boolean {
+  let backslashes = 0;
+  for (
+    let previous = index - 1;
+    previous >= 0 && source[previous] === '\\';
+    previous -= 1
+  ) {
+    backslashes += 1;
+  }
+  return backslashes % 2 === 1;
+}
+
+function unclosedGroupCount(
+  source: string,
+  startOffset: number,
+  endOffset: number,
+): number {
+  let openGroups = 0;
+  let insideComment = false;
+
+  for (let index = startOffset; index < endOffset; index += 1) {
+    const character = source[index];
+    if (character === '\n') {
+      insideComment = false;
+      continue;
+    }
+    if (insideComment) {
+      continue;
+    }
+    if (character === '%' && !isEscapedAt(source, index)) {
+      insideComment = true;
+      continue;
+    }
+    if (isEscapedAt(source, index)) {
+      continue;
+    }
+    if (character === '{') {
+      openGroups += 1;
+    } else if (character === '}' && openGroups > 0) {
+      openGroups -= 1;
+    }
+  }
+  return openGroups;
+}
+
+/**
+ * Include existing closing braces that belong to groups opened by an exact
+ * source match. Braces are invisible in the PDF, so the final rendered
+ * character can otherwise map to the byte immediately before its closing
+ * brace. Only whitespace and the required braces may be consumed; punctuation
+ * and row terminators remain outside the selection.
+ */
+function balanceExactSourceSpan(source: string, span: SourceSpan): SourceSpan {
+  let remainingGroups = unclosedGroupCount(source, span.start, span.end);
+  if (remainingGroups === 0) {
+    return span;
+  }
+
+  const extensionLimit = Math.min(
+    source.length,
+    span.end + MAX_BALANCE_EXTENSION,
+  );
+  let cursor = span.end;
+  while (remainingGroups > 0) {
+    while (cursor < extensionLimit && /\s/u.test(source[cursor])) {
+      cursor += 1;
+    }
+    if (
+      cursor >= extensionLimit ||
+      source[cursor] !== '}' ||
+      isEscapedAt(source, cursor)
+    ) {
+      return span;
+    }
+    cursor += 1;
+    remainingGroups -= 1;
+  }
+  return { start: span.start, end: cursor };
+}
+
 function bigramCounts(value: string): Map<string, number> {
   const counts = new Map<string, number>();
   if (value.length === 1) {
@@ -799,9 +880,13 @@ export function findLatexSourceMatch(
     const firstSpan = normalized.spans[occurrence];
     const lastSpan = normalized.spans[occurrence + selection.length - 1];
     if (firstSpan && lastSpan) {
+      const balancedSpan = balanceExactSourceSpan(source, {
+        start: firstSpan.start,
+        end: lastSpan.end,
+      });
       const candidate = {
-        startOffset: firstSpan.start,
-        endOffset: lastSpan.end,
+        startOffset: balancedSpan.start,
+        endOffset: balancedSpan.end,
         confidence: 1,
         exact: true,
       };
