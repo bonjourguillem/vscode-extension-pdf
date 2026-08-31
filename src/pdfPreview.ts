@@ -1,6 +1,13 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Disposable } from './disposable';
+import { PdfFileChangeCoordinator } from './pdfFileChangeCoordinator';
+import {
+  formatSourceReferences,
+  PdfSourceProbe,
+  resolveSourceReferences,
+  SourceReference,
+} from './synctex';
 
 function escapeAttribute(value: string | vscode.Uri): string {
   return value.toString().replace(/"/g, '&quot;');
@@ -10,11 +17,12 @@ type PreviewState = 'Disposed' | 'Visible' | 'Active';
 
 export class PdfPreview extends Disposable {
   private _previewState: PreviewState = 'Visible';
+  private readonly _sourceSelections = new Map<string, SourceReference[]>();
 
   constructor(
     private readonly extensionRoot: vscode.Uri,
     private readonly resource: vscode.Uri,
-    private readonly webviewEditor: vscode.WebviewPanel
+    private readonly webviewEditor: vscode.WebviewPanel,
   ) {
     super();
     const resourceRoot = resource.with({
@@ -27,59 +35,246 @@ export class PdfPreview extends Disposable {
     };
 
     this._register(
-      webviewEditor.webview.onDidReceiveMessage((message) => {
-        switch (message.type) {
+      webviewEditor.webview.onDidReceiveMessage((message: unknown) => {
+        if (!message || typeof message !== 'object') {
+          return;
+        }
+        const received = message as {
+          type?: unknown;
+          requestId?: unknown;
+          action?: unknown;
+          probes?: unknown;
+          selectionText?: unknown;
+        };
+        switch (received.type) {
           case 'reopen-as-text': {
-            vscode.commands.executeCommand(
+            void vscode.commands.executeCommand(
               'vscode.openWith',
               resource,
               'default',
-              webviewEditor.viewColumn
+              webviewEditor.viewColumn,
             );
             break;
           }
+          case 'latex-source-action': {
+            void this.handleLatexSourceAction(received);
+            break;
+          }
         }
-      })
+      }),
     );
 
     this._register(
       webviewEditor.onDidChangeViewState(() => {
         this.update();
-      })
+      }),
     );
 
     this._register(
       webviewEditor.onDidDispose(() => {
         this._previewState = 'Disposed';
-      })
+      }),
     );
 
     const watcher = this._register(
-      vscode.workspace.createFileSystemWatcher(resource.fsPath)
+      vscode.workspace.createFileSystemWatcher(resource.fsPath),
     );
-    this._register(
-      watcher.onDidChange((e) => {
-        if (e.toString() === this.resource.toString()) {
-          this.reload();
-        }
-      })
-    );
-    this._register(
-      watcher.onDidDelete((e) => {
-        if (e.toString() === this.resource.toString()) {
+    const fileChanges = this._register(
+      new PdfFileChangeCoordinator({
+        exists: async (): Promise<boolean> => {
+          try {
+            await vscode.workspace.fs.stat(this.resource);
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        reload: (): void => this.reload(),
+        close: (): void => {
           this.webviewEditor.dispose();
-        }
-      })
+        },
+      }),
     );
+    const reconcile = (event: vscode.Uri): void => {
+      if (event.toString() === this.resource.toString()) {
+        fileChanges.notify();
+      }
+    };
+    this._register(watcher.onDidChange(reconcile));
+    this._register(watcher.onDidCreate(reconcile));
+    this._register(watcher.onDidDelete(reconcile));
 
     this.webviewEditor.webview.html = this.getWebviewContents();
     this.update();
+  }
+
+  public get resourceUri(): vscode.Uri {
+    return this.resource;
   }
 
   public reload(): void {
     if (this._previewState !== 'Disposed') {
       this.webviewEditor.webview.postMessage({ type: 'reload' });
     }
+  }
+
+  private async handleLatexSourceAction(message: {
+    requestId?: unknown;
+    action?: unknown;
+    probes?: unknown;
+    selectionText?: unknown;
+  }): Promise<void> {
+    const requestId =
+      typeof message.requestId === 'string' ? message.requestId : '';
+    const action = message.action;
+    const probes = Array.isArray(message.probes)
+      ? message.probes.filter(this.isPdfSourceProbe).slice(0, 4)
+      : [];
+    const selectionText =
+      typeof message.selectionText === 'string' &&
+      message.selectionText.length <= 20_000
+        ? message.selectionText
+        : undefined;
+    if (
+      !requestId ||
+      (action !== 'copy' && action !== 'go-to-source') ||
+      probes.length === 0
+    ) {
+      return;
+    }
+
+    try {
+      let references = this._sourceSelections.get(requestId);
+      if (!references) {
+        const roots = (vscode.workspace.workspaceFolders || []).map(
+          (folder) => folder.uri.fsPath,
+        );
+        const executable = vscode.workspace
+          .getConfiguration('pdf-preview')
+          .get<string>('synctex.executable', '');
+        references = await resolveSourceReferences(
+          this.resource.fsPath,
+          probes,
+          roots,
+          executable,
+          selectionText,
+        );
+        this._sourceSelections.clear();
+        this._sourceSelections.set(requestId, references);
+      }
+
+      if (action === 'copy') {
+        await vscode.env.clipboard.writeText(
+          formatSourceReferences(references),
+        );
+        this.postSourceActionResult(
+          requestId,
+          true,
+          `Copied ${this.describeReferences(references)}`,
+        );
+      } else {
+        const reference = await this.pickSourceReference(references);
+        if (reference) {
+          await this.openSourceReference(reference);
+        } else {
+          this.postSourceActionResult(
+            requestId,
+            false,
+            'No source file selected.',
+          );
+        }
+      }
+    } catch (error) {
+      const messageText =
+        error instanceof Error ? error.message : 'Unable to find LaTeX source.';
+      this.postSourceActionResult(requestId, false, messageText);
+    }
+  }
+
+  private readonly isPdfSourceProbe = (
+    value: unknown,
+  ): value is PdfSourceProbe => {
+    if (!value || typeof value !== 'object') {
+      return false;
+    }
+    const probe = value as Partial<PdfSourceProbe>;
+    return (
+      typeof probe.page === 'number' &&
+      Number.isFinite(probe.page) &&
+      probe.page >= 1 &&
+      typeof probe.x === 'number' &&
+      Number.isFinite(probe.x) &&
+      typeof probe.y === 'number' &&
+      Number.isFinite(probe.y)
+    );
+  };
+
+  private postSourceActionResult(
+    requestId: string,
+    ok: boolean,
+    message: string,
+  ): void {
+    this.webviewEditor.webview.postMessage({
+      type: 'latex-source-action-result',
+      requestId,
+      ok,
+      message,
+    });
+  }
+
+  private describeReferences(references: SourceReference[]): string {
+    if (references.length !== 1) {
+      return `${references.length} source references`;
+    }
+    const reference = references[0];
+    const lines =
+      reference.startLine === reference.endLine
+        ? `line ${reference.startLine}`
+        : `lines ${reference.startLine}-${reference.endLine}`;
+    return `${reference.displayPath}, ${lines}`;
+  }
+
+  private async pickSourceReference(
+    references: SourceReference[],
+  ): Promise<SourceReference | undefined> {
+    if (references.length === 1) {
+      return references[0];
+    }
+    const items = references.map((reference) => ({
+      label: reference.displayPath,
+      description:
+        reference.startLine === reference.endLine
+          ? `line ${reference.startLine}`
+          : `lines ${reference.startLine}-${reference.endLine}`,
+      reference,
+    }));
+    return (
+      await vscode.window.showQuickPick(items, {
+        placeHolder: 'Choose the LaTeX source to open',
+      })
+    )?.reference;
+  }
+
+  private async openSourceReference(reference: SourceReference): Promise<void> {
+    const document = await vscode.workspace.openTextDocument(
+      vscode.Uri.file(reference.filePath),
+    );
+    const startLine = Math.max(0, reference.startLine - 1);
+    const endLine = Math.max(
+      startLine,
+      Math.min(document.lineCount - 1, reference.endLine - 1),
+    );
+    const selection = new vscode.Range(
+      startLine,
+      Math.min(reference.startColumn, document.lineAt(startLine).text.length),
+      endLine,
+      Math.min(reference.endColumn, document.lineAt(endLine).text.length),
+    );
+    await vscode.window.showTextDocument(document, {
+      preview: true,
+      selection,
+      viewColumn: this.webviewEditor.viewColumn,
+    });
   }
 
   private update(): void {
@@ -125,21 +320,21 @@ export class PdfPreview extends Disposable {
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src ${cspSource}; script-src 'unsafe-inline' ${cspSource}; style-src 'unsafe-inline' ${cspSource}; img-src blob: data: ${cspSource};">
 <meta id="pdf-preview-config" data-config="${escapeAttribute(
-      JSON.stringify(settings)
+      JSON.stringify(settings),
     )}">
 <title>PDF.js viewer</title>
 <link rel="resource" type="application/l10n" href="${resolveAsUri(
       'lib',
       'web',
       'locale',
-      'locale.properties'
-    )}">
-<link rel="stylesheet" href="${resolveAsUri('lib', 'web', 'viewer.css')}">
-<link rel="stylesheet" href="${resolveAsUri('lib', 'pdf.css')}">
-<script src="${resolveAsUri('lib', 'build', 'pdf.js')}"></script>
-<script src="${resolveAsUri('lib', 'build', 'pdf.worker.js')}"></script>
-<script src="${resolveAsUri('lib', 'web', 'viewer.js')}"></script>
-<script src="${resolveAsUri('lib', 'main.js')}"></script>
+      'locale.properties',
+    ).toString()}">
+<link rel="stylesheet" href="${resolveAsUri('lib', 'web', 'viewer.css').toString()}">
+<link rel="stylesheet" href="${resolveAsUri('lib', 'pdf.css').toString()}">
+<script src="${resolveAsUri('lib', 'build', 'pdf.js').toString()}"></script>
+<script src="${resolveAsUri('lib', 'build', 'pdf.worker.js').toString()}"></script>
+<script src="${resolveAsUri('lib', 'web', 'viewer.js').toString()}"></script>
+<script src="${resolveAsUri('lib', 'main.js').toString()}"></script>
 </head>`;
 
     const body = `<body tabindex="1">

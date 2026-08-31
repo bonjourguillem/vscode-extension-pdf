@@ -13,14 +13,14 @@ export class PdfCustomProvider implements vscode.CustomReadonlyEditorProvider {
     return { uri, dispose: (): void => {} };
   }
 
-  public async resolveCustomEditor(
+  public resolveCustomEditor(
     document: vscode.CustomDocument,
-    webviewEditor: vscode.WebviewPanel
+    webviewEditor: vscode.WebviewPanel,
   ): Promise<void> {
     const preview = new PdfPreview(
       this.extensionRoot,
       document.uri,
-      webviewEditor
+      webviewEditor,
     );
     this._previews.add(preview);
     this.setActivePreview(preview);
@@ -37,9 +37,10 @@ export class PdfCustomProvider implements vscode.CustomReadonlyEditorProvider {
         this.setActivePreview(undefined);
       }
     });
+    return Promise.resolve();
   }
 
-  public get activePreview(): PdfPreview {
+  public get activePreview(): PdfPreview | undefined {
     return this._activePreview;
   }
 
@@ -47,6 +48,12 @@ export class PdfCustomProvider implements vscode.CustomReadonlyEditorProvider {
     if (this._activePreview) {
       this._activePreview.reload();
     }
+  }
+
+  public hasOpenPreview(resource: vscode.Uri): boolean {
+    return Array.from(this._previews).some(
+      (preview) => preview.resourceUri.toString() === resource.toString(),
+    );
   }
 
   private setActivePreview(value: PdfPreview | undefined): void {

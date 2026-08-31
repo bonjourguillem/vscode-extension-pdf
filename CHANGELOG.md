@@ -1,5 +1,43 @@
 # Changelog
 
+## Unreleased
+
+- Parse SyncTeX content boxes in-process for more reliable inverse search, while
+  keeping the native `synctex` command as a compatibility fallback.
+- Preserve every candidate returned by native SyncTeX instead of overwriting earlier
+  records in a multi-candidate result.
+- Refine PDF selections to original LaTeX character spans with bounded,
+  macro-aware text matching and conservative fallbacks.
+- Add a reusable `LATEX_SETUP.md` checklist for new LaTeX projects.
+
+## 1.4.1 (2026/08/31)
+
+- Refresh open PDFs reliably when a builder atomically replaces the output file.
+- Debounce file-system event bursts and close a preview only after confirming that
+  its PDF remains deleted.
+- Modernize the development stack with TypeScript 6, ESLint flat configuration,
+  Prettier 3, Mocha 11, the maintained VS Code test runner, and the maintained
+  VSIX packager.
+- Enable strict TypeScript checks and provide a single `npm run check` quality
+  command.
+
+## 1.4.0 (2026/08/31)
+
+- Add SyncTeX-backed **Copy source** and **Go to source** actions for PDF text
+  selections.
+- Document the required LaTeX compiler setup and source-mapping limitations.
+
+## 1.3.1 (2026/08/28)
+
+- Reliably hide the task panel after a successful matching LaTeX build, even when
+  VS Code does not expose the task terminal as the active terminal.
+
+## 1.3.0 (2026/08/28)
+
+- Hide the task terminal when a matching LaTeX build for an open PDF succeeds.
+- Keep the terminal visible when the LaTeX build fails.
+- Document the supported task format for single- and multi-document projects.
+
 ## 1.2.2 (2022/12/23)
 
 - Fix about rendering Unicode characters
@@ -26,6 +64,7 @@
 - Preserve the current page number and zoom level on reload (#121)
 
 ### Thank you
+
 - @lramos15 Added settings about untrusted workspaces. #102
 - @aifreedom Fixed bug about Unicode charactors. #116
 - @simon446 Bump pdf.js version. #120
@@ -34,13 +73,13 @@
 ## 1.1.0 (2020/07/13)
 
 - The issue about extension view is resolved.
-  + Remove message shown on loaded. 
+  - Remove message shown on loaded.
 - Support default viewer settings
-  + cursor (**hand** or tool)
-  + scale (**auto**, page-actual, etc...)
-  + sidebar (**hide** or show)
-  + scrollMode (**vertical**, horizontal or wrapped)
-  + spreadMode (**none**, odd or even)
+  - cursor (**hand** or tool)
+  - scale (**auto**, page-actual, etc...)
+  - sidebar (**hide** or show)
+  - scrollMode (**vertical**, horizontal or wrapped)
+  - spreadMode (**none**, odd or even)
 
 ## 1.0.0 (2020/06/18)
 
@@ -54,7 +93,8 @@
 - Migrate vscode-extension packages
 
 ### Thank you
-- @GeorchW Implemented auto-refresh ( #11 )  #52
+
+- @GeorchW Implemented auto-refresh ( #11 ) #52
 
 ## 0.5.0 (2019/02/25)
 
@@ -80,6 +120,7 @@
 - Upgrade PDF.js to 1.9.426 (#23)
 
 ### Thank you
+
 - @Kampfgnom bump to pdf.js version #23
 
 ## 0.2.0 (2017/1/12)
@@ -88,6 +129,7 @@
 - Be able to open PDF from context menu in explorer now (#6)
 
 ### Thank you
+
 - @serl support for context menu in explorer #6
 
 ## 0.1.0 (2016/11/30)

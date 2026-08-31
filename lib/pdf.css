@@ -19,6 +19,58 @@ body {
   mask-image: url(web/images/toolbarButton-refresh.svg);
 }
 
+#latexSourceActions {
+  position: fixed;
+  z-index: 10000;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  max-width: min(520px, calc(100vw - 16px));
+  padding: 4px;
+  border: 1px solid rgba(127, 127, 127, 0.55);
+  border-radius: 5px;
+  color: var(--main-color);
+  background: var(--body-bg-color);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
+  font: 12px system-ui, sans-serif;
+  user-select: none;
+}
+
+#latexSourceActions.visible {
+  display: flex;
+}
+
+#latexSourceActions button {
+  padding: 3px 7px;
+  border: 1px solid rgba(127, 127, 127, 0.55);
+  border-radius: 3px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+#latexSourceActions button:hover:not(:disabled) {
+  background: rgba(127, 127, 127, 0.18);
+}
+
+#latexSourceActions button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.latexSourceActionsStatus {
+  overflow: hidden;
+  max-width: 280px;
+  padding: 0 3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.latexSourceActionsStatus.error {
+  color: #d9534f;
+}
+
 /* Keep the document controls compact so the PDF gets more vertical space. */
 :root {
   --pdf-preview-toolbar-height: 20px;

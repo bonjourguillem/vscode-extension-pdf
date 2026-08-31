@@ -1,0 +1,250 @@
+# LaTeX project setup for the local PDF extension
+
+Use this checklist when creating a LaTeX project that will be viewed with this
+extension. The PDF viewer itself can open any PDF. The setup below enables the
+LaTeX-specific features:
+
+- automatic refresh after a build;
+- hiding the build terminal after a successful build while keeping failures visible;
+- **Copy source** and **Go to source** for selected PDF text.
+
+## Prerequisites
+
+Install all of the following:
+
+1. Visual Studio Code with this local PDF extension.
+2. A TeX distribution such as MacTeX, TeX Live, or MiKTeX.
+3. `latexmk`, unless the project will invoke `pdflatex`, `xelatex`, `lualatex`, or
+   `tectonic` directly.
+
+Open the project directory as a VS Code workspace. The extension deliberately
+refuses to read source files outside the open workspace, even if SyncTeX points to
+them.
+
+## Required build outputs
+
+Compile every PDF with SyncTeX enabled. The PDF and SyncTeX data must have the same
+base name and be in the same directory:
+
+```text
+main.pdf
+main.synctex.gz
+```
+
+An uncompressed `main.synctex` also works. The files do not need to be committed to
+version control, but they must exist locally and come from the same build. Recompile
+after moving or editing source files so the mapping does not become stale.
+
+Use the appropriate compiler option:
+
+```text
+latexmk -pdf -synctex=1 main.tex
+pdflatex -synctex=1 main.tex
+xelatex -synctex=1 main.tex
+lualatex -synctex=1 main.tex
+tectonic --synctex main.tex
+```
+
+The extension parses `.synctex(.gz)` itself for inverse search. If that parser cannot
+understand a particular file, it falls back to the `synctex` command supplied by the
+TeX distribution. On macOS it automatically checks
+`/Library/TeX/texbin/synctex`; elsewhere it uses `synctex` from `PATH`. An explicit
+fallback can be configured in `.vscode/settings.json`:
+
+```jsonc
+{
+  "pdf-preview.synctex.executable": "/custom/texlive/bin/synctex",
+}
+```
+
+## Recommended VS Code build task
+
+Create `.vscode/tasks.json` in the LaTeX project:
+
+```jsonc
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "LaTeX: Build main document",
+      "type": "process",
+      "command": "/Library/TeX/texbin/latexmk",
+      "args": [
+        "-pdf",
+        "-synctex=1",
+        "-interaction=nonstopmode",
+        "-halt-on-error",
+        "-file-line-error",
+        "-auxdir=${workspaceFolder}/build/main",
+        "-outdir=${workspaceFolder}",
+        "${workspaceFolder}/latex/main.tex",
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}",
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true,
+      },
+      "problemMatcher": [],
+    },
+  ],
+}
+```
+
+This layout expects:
+
+```text
+project/
+├── .vscode/tasks.json
+├── build/main/
+├── latex/main.tex
+├── main.pdf
+└── main.synctex.gz
+```
+
+If `latexmk` is already in `PATH`, use `"command": "latexmk"` for a portable task.
+On Windows, use the executable name or absolute path provided by MiKTeX or TeX Live.
+
+Do not add `"presentation": { "close": true }`. VS Code would then close the
+terminal after both successful and failed builds. This extension hides the terminal
+only after a successful build of a PDF that is currently open in its viewer.
+
+## Requirements for success-only terminal hiding
+
+The build still works if these rules are not followed, but the extension will leave
+the terminal visible. To enable success-only hiding:
+
+1. Open the output PDF in this extension before starting the task.
+2. Start the task label with the exact prefix `LaTeX: Build`.
+3. Use `"type": "process"`, not `"type": "shell"`.
+4. Invoke `latexmk`, `pdflatex`, `xelatex`, `lualatex`, or `tectonic` directly.
+5. Include exactly one unambiguous `.tex` input argument.
+6. Express the output directory and optional job name in the task arguments.
+7. Ensure the inferred output PDF is the PDF open in the viewer.
+8. Ensure the process exits with status `0`.
+
+The extension recognizes these output options in separate and equals-sign forms:
+
+- `-outdir` and `--outdir`;
+- `-output-directory` and `--output-directory`;
+- `-jobname` and `--jobname`.
+
+Wrapper scripts and shell tasks are intentionally not inspected because they may
+select inputs dynamically or create several unrelated PDFs.
+
+## Projects with multiple documents
+
+Create one process task per document. Each task should have a distinct label, `.tex`
+input, auxiliary directory, and output PDF. Only one task should normally be the
+default build task.
+
+For example:
+
+```jsonc
+{
+  "label": "LaTeX: Build exercises",
+  "type": "process",
+  "command": "latexmk",
+  "args": [
+    "-pdf",
+    "-synctex=1",
+    "-halt-on-error",
+    "-auxdir=${workspaceFolder}/build/exercises",
+    "-outdir=${workspaceFolder}/pdf",
+    "${workspaceFolder}/latex/exercises.tex",
+  ],
+  "options": {
+    "cwd": "${workspaceFolder}",
+  },
+  "problemMatcher": [],
+}
+```
+
+This produces `pdf/exercises.pdf` and `pdf/exercises.synctex.gz`.
+
+## How PDF selection maps to LaTeX
+
+Selecting PDF text shows **Copy source** and **Go to source**. The mapping is entirely
+local and has two stages:
+
+1. The extension reads the nearby SyncTeX content boxes for the first and last
+   selection rectangles. It ignores box types such as kerns and rules that often
+   carry misleading environment-closing source lines. The native `synctex` command
+   is a fallback when built-in parsing cannot produce a candidate.
+2. SyncTeX normally supplies only an approximate source line. The extension searches
+   a bounded neighborhood around that line and compares the selected Unicode text
+   with normalized nearby LaTeX. It understands common math commands and punctuation,
+   formatting commands, superscripts and subscripts, and locally declared
+   `\newcommand`, `\renewcommand`, `\providecommand`, and `\def` macros. A successful
+   match retains a character-to-source map, so the original LaTeX substring is copied
+   and selected in the editor.
+
+For example, rendered text such as:
+
+```text
+<Nstd = {(m, n) ∈ N² : m < n}
+```
+
+can match and copy the original source:
+
+```latex
+<^{\Nstd}=\{(m,n)\in\N^2:m<n\}
+```
+
+The extension never replaces the source with reconstructed LaTeX. If exact matching
+fails, a high-confidence approximate line match may be used. If confidence is too
+low, it safely falls back to the corrected SyncTeX line range.
+
+## Source-selection limitations
+
+- TeX compilation is not reversible. Several source expressions can render the same
+  PDF text, so exact matching cannot be guaranteed for arbitrary TeX.
+- Text created by counters, references, citations, bibliographies, TikZ, external
+  tools, or package internals may map to generated files or may have no useful source
+  text.
+- Macros declared in the same source file are expanded for matching. Macros imported
+  from classes, packages, or unrelated project files may be recognized only by their
+  command name and can require the SyncTeX fallback.
+- Refinement is intentionally bounded around the SyncTeX anchor. It does not search
+  the entire workspace, which prevents a common phrase elsewhere from winning.
+- A selection spanning more than one SyncTeX input file uses line-level fallback for
+  each file rather than guessing one cross-file substring.
+- Selections longer than 20,000 characters and selections shorter than three
+  normalized characters use line-level fallback.
+- Scanned or outlined PDFs without a usable PDF text layer cannot provide selection
+  text for refinement.
+- Repeated identical text near the same anchor remains ambiguous; the nearest match
+  is chosen.
+
+## Troubleshooting checklist
+
+If the source actions are missing or inaccurate:
+
+1. Confirm that text can actually be selected in the PDF.
+2. Confirm that the project folder containing the source is open in VS Code.
+3. Confirm that `main.pdf` and `main.synctex.gz` are beside each other.
+4. Rebuild with `-synctex=1` or `--synctex` and refresh the PDF.
+5. Check that the PDF and SyncTeX file timestamps belong to the same build.
+6. If built-in parsing falls back and the command cannot be found, set
+   `pdf-preview.synctex.executable` to an absolute path.
+7. For macro-heavy math, keep project macro definitions in an editable `.tex` source
+   file when practical.
+8. If the build terminal is not hidden, verify every task condition listed above and
+   make sure the exact output PDF was already open.
+
+Generated files can still be ignored by Git. A typical project `.gitignore` includes:
+
+```gitignore
+/build/
+/*.aux
+/*.fls
+/*.fdb_latexmk
+/*.log
+/*.pdf
+/*.synctex
+/*.synctex.gz
+```
+
+Ignoring these files affects only version control; do not delete the local PDF or
+SyncTeX data while using source navigation.
