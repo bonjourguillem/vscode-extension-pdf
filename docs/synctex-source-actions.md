@@ -9,10 +9,11 @@ shows two actions:
   line range. If the PDF selection maps to more than one input file, the extension asks
   which file to open.
 
-The mapping is local. The extension reads the SyncTeX content boxes at the PDF
-selection, then uses the selected text to refine the approximate line to an original
-LaTeX character span. It reads only source files inside folders currently open in VS
-Code. See [LaTeX project setup](LATEX_SETUP.md) for the complete new-project checklist.
+The mapping is local. The extension probes the SyncTeX content boxes on every selected
+visual PDF line, uses neighboring probes to reject isolated source-line jumps, then
+uses the selected text to refine the approximate range to an original LaTeX character
+span. It reads only source files inside folders currently open in VS Code. See
+[LaTeX project setup](LATEX_SETUP.md) for the complete new-project checklist.
 
 ## Requirements
 
@@ -26,6 +27,11 @@ Code. See [LaTeX project setup](LATEX_SETUP.md) for the complete new-project che
    `paper.synctex.gz` or `paper.synctex`.
 5. Recompile after editing. A PDF and SyncTeX file from different builds can point to
    stale or incorrect lines.
+
+Source files may live above a nested PDF build directory. The extension searches from
+the PDF directory through its workspace ancestors and handles common UTF-8, CJK, and
+legacy filename encodings. Every result must canonicalize to a real file inside an
+open workspace; ambiguous relocated paths are rejected.
 
 ## Recommended `latexmk` task
 
@@ -102,6 +108,8 @@ that cross LaTeX input files produce one block per file.
 - Check that `paper.synctex.gz` exists beside `paper.pdf`.
 - Recompile with `-synctex=1` and refresh the PDF.
 - Make sure the source file belongs to a folder open in the current VS Code workspace.
+- If the PDF is in a nested build directory, open the common project directory that
+  contains both the build output and source tree.
 - If the executable is not found, configure `pdf-preview.synctex.executable`.
 
 ### The source line is approximate
@@ -114,6 +122,9 @@ invent math delimiters or include following punctuation and row terminators mere
 make a fragment standalone. TeX is not fully reversible, however. Generated text,
 imported package macros, bibliographies, references, floats, and selections spanning
 input files can still produce a line-level result.
+
+Selections of up to 128 visual lines probe every line. Larger selections are sampled
+evenly while retaining their first and last lines.
 
 ### The PDF selection text differs from the source
 

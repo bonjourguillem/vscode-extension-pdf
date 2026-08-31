@@ -9,6 +9,8 @@ import {
   SourceReference,
 } from './synctex';
 
+const MAX_SOURCE_PROBES = 128;
+
 function escapeAttribute(value: string | vscode.Uri): string {
   return value.toString().replace(/"/g, '&quot;');
 }
@@ -128,7 +130,7 @@ export class PdfPreview extends Disposable {
       typeof message.requestId === 'string' ? message.requestId : '';
     const action = message.action;
     const probes = Array.isArray(message.probes)
-      ? message.probes.filter(this.isPdfSourceProbe).slice(0, 4)
+      ? message.probes.filter(this.isPdfSourceProbe).slice(0, MAX_SOURCE_PROBES)
       : [];
     const selectionText =
       typeof message.selectionText === 'string' &&
@@ -334,6 +336,7 @@ export class PdfPreview extends Disposable {
 <script src="${resolveAsUri('lib', 'build', 'pdf.js').toString()}"></script>
 <script src="${resolveAsUri('lib', 'build', 'pdf.worker.js').toString()}"></script>
 <script src="${resolveAsUri('lib', 'web', 'viewer.js').toString()}"></script>
+<script src="${resolveAsUri('lib', 'selectionProbes.js').toString()}"></script>
 <script src="${resolveAsUri('lib', 'main.js').toString()}"></script>
 </head>`;
 

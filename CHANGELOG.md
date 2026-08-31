@@ -10,6 +10,10 @@
   macro-aware text matching and conservative fallbacks.
 - Extend exact source matches over the minimal closing braces needed to keep
   nested groups balanced, without consuming unselected punctuation or row syntax.
+- Resolve SyncTeX input paths across PDF-to-workspace ancestor directories and
+  common UTF-8, CJK, and legacy filename encodings, with canonical workspace checks.
+- Probe every selected visual PDF line and choose a geometrically ranked,
+  neighboring-line consensus instead of relying only on selection endpoints.
 - Add a reusable `LATEX_SETUP.md` checklist for new LaTeX projects.
 
 ## 1.4.1 (2026/08/31)

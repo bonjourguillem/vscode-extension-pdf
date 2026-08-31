@@ -8,6 +8,13 @@ import {
   SynctexIndex,
   synctexPathForPdf,
 } from './synctexIndex';
+import { isInsideRoot, resolveSynctexSourcePath } from './sourcePathResolver';
+
+const MAX_SOURCE_PROBES = 128;
+const FALLBACK_QUERY_CONCURRENCY = 4;
+const CANDIDATE_RANK_COST = 3;
+const FILE_SWITCH_COST = 2;
+const BACKWARD_LINE_COST = 2.5;
 
 export interface PdfSourceProbe {
   page: number;
@@ -25,10 +32,15 @@ export interface SourceReference {
   excerpt: string;
 }
 
-interface SynctexLocation {
+export interface SynctexLocation {
   input: string;
   line: number;
   column: number;
+}
+
+export interface ResolvedSynctexLocation extends SynctexLocation {
+  filePath: string;
+  rank: number;
 }
 
 interface MutableSourceRange {
@@ -137,45 +149,6 @@ export function parseSynctexOutput(output: string): SynctexLocation[] {
   return locations;
 }
 
-function isInsideRoot(filePath: string, root: string): boolean {
-  const relative = path.relative(root, filePath);
-  return (
-    relative === '' ||
-    (relative !== '..' &&
-      !relative.startsWith(`..${path.sep}`) &&
-      !path.isAbsolute(relative))
-  );
-}
-
-function resolveSourcePath(
-  input: string,
-  pdfPath: string,
-  allowedRoots: string[],
-): string | undefined {
-  const candidates = path.isAbsolute(input)
-    ? [input]
-    : [
-        path.resolve(path.dirname(pdfPath), input),
-        ...allowedRoots.map((root) => path.resolve(root, input)),
-      ];
-
-  for (const candidate of candidates) {
-    try {
-      const filePath = fs.realpathSync(candidate);
-      const stats = fs.statSync(filePath);
-      if (
-        stats.isFile() &&
-        allowedRoots.some((root) => isInsideRoot(filePath, root))
-      ) {
-        return filePath;
-      }
-    } catch {
-      // Try the next path interpretation.
-    }
-  }
-  return undefined;
-}
-
 function displayPathFor(filePath: string, allowedRoots: string[]): string {
   const containingRoot = allowedRoots.find((root) =>
     isInsideRoot(filePath, root),
@@ -235,6 +208,79 @@ function sourcePositionAt(
   return { line, column: offset - lineStart };
 }
 
+function transitionCost(
+  previous: ResolvedSynctexLocation,
+  current: ResolvedSynctexLocation,
+): number {
+  if (previous.filePath !== current.filePath) {
+    return FILE_SWITCH_COST;
+  }
+  const lineDelta = current.line - previous.line;
+  return (
+    Math.log1p(Math.abs(lineDelta)) + (lineDelta < 0 ? BACKWARD_LINE_COST : 0)
+  );
+}
+
+/**
+ * Pick one ranked SyncTeX candidate for each visual selection line. A small
+ * dynamic program favors high-ranked geometric matches while using neighboring
+ * probes to avoid isolated jumps to distant source lines.
+ */
+export function selectConsensusLocations(
+  candidateSets: readonly (readonly ResolvedSynctexLocation[])[],
+): ResolvedSynctexLocation[] {
+  const populatedSets = candidateSets.filter((set) => set.length > 0);
+  if (populatedSets.length === 0) {
+    return [];
+  }
+
+  let costs = populatedSets[0].map(
+    (candidate) => candidate.rank * CANDIDATE_RANK_COST,
+  );
+  const parents: number[][] = [populatedSets[0].map(() => -1)];
+
+  for (let setIndex = 1; setIndex < populatedSets.length; setIndex += 1) {
+    const previousSet = populatedSets[setIndex - 1];
+    const currentSet = populatedSets[setIndex];
+    const currentCosts = currentSet.map(() => Number.POSITIVE_INFINITY);
+    const currentParents = currentSet.map(() => -1);
+
+    for (
+      let currentIndex = 0;
+      currentIndex < currentSet.length;
+      currentIndex += 1
+    ) {
+      for (
+        let previousIndex = 0;
+        previousIndex < previousSet.length;
+        previousIndex += 1
+      ) {
+        const cost =
+          costs[previousIndex] +
+          currentSet[currentIndex].rank * CANDIDATE_RANK_COST +
+          transitionCost(previousSet[previousIndex], currentSet[currentIndex]);
+        if (cost < currentCosts[currentIndex]) {
+          currentCosts[currentIndex] = cost;
+          currentParents[currentIndex] = previousIndex;
+        }
+      }
+    }
+    costs = currentCosts;
+    parents.push(currentParents);
+  }
+
+  let chosenIndex = costs.reduce(
+    (best, cost, index) => (cost < costs[best] ? index : best),
+    0,
+  );
+  const chosen = new Array<ResolvedSynctexLocation>(populatedSets.length);
+  for (let setIndex = populatedSets.length - 1; setIndex >= 0; setIndex -= 1) {
+    chosen[setIndex] = populatedSets[setIndex][chosenIndex];
+    chosenIndex = parents[setIndex][chosenIndex];
+  }
+  return chosen;
+}
+
 export async function resolveSourceReferences(
   pdfPath: string,
   probes: PdfSourceProbe[],
@@ -272,42 +318,71 @@ export async function resolveSourceReferences(
     // The native command remains a compatibility fallback for SyncTeX files
     // that use records not understood by the built-in indexer.
   }
-  const candidateSets = await Promise.all(
-    probes.slice(0, 4).map(async (probe) => {
-      const indexed = index ? querySynctexIndex(index, probe) : [];
-      if (indexed.length > 0) {
-        return indexed;
-      }
-      return parseSynctexOutput(
-        await runSynctexEdit(executable, pdfPath, probe),
+  const candidateSets: SynctexLocation[][] = [];
+  const limitedProbes = probes.slice(0, MAX_SOURCE_PROBES);
+  for (
+    let batchStart = 0;
+    batchStart < limitedProbes.length;
+    batchStart += FALLBACK_QUERY_CONCURRENCY
+  ) {
+    const batch = limitedProbes.slice(
+      batchStart,
+      batchStart + FALLBACK_QUERY_CONCURRENCY,
+    );
+    candidateSets.push(
+      ...(await Promise.all(
+        batch.map(async (probe) => {
+          const indexed = index ? querySynctexIndex(index, probe) : [];
+          if (indexed.length > 0) {
+            return indexed;
+          }
+          return parseSynctexOutput(
+            await runSynctexEdit(executable, pdfPath, probe),
+          );
+        }),
+      )),
+    );
+  }
+
+  const resolvedPathCache = new Map<string, string | undefined>();
+  const resolveInput = (input: string): string | undefined => {
+    if (!resolvedPathCache.has(input)) {
+      resolvedPathCache.set(
+        input,
+        resolveSynctexSourcePath(input, pdfPath, realRoots),
       );
-    }),
-  );
+    }
+    return resolvedPathCache.get(input);
+  };
+  const resolvedCandidateSets = candidateSets.map((candidates) => {
+    const resolved: ResolvedSynctexLocation[] = [];
+    const seen = new Set<string>();
+    candidates.forEach((candidate, rank) => {
+      const filePath = resolveInput(candidate.input);
+      if (!filePath) {
+        return;
+      }
+      const key = `${filePath}\u0000${candidate.line}`;
+      if (seen.has(key)) {
+        return;
+      }
+      seen.add(key);
+      resolved.push({ ...candidate, filePath, rank });
+    });
+    return resolved;
+  });
   const ranges = new Map<string, MutableSourceRange>();
 
-  for (const candidates of candidateSets) {
-    const location = candidates
-      .map((candidate) => ({
-        candidate,
-        filePath: resolveSourcePath(candidate.input, pdfPath, realRoots),
-      }))
-      .find((value) => value.filePath !== undefined);
-    if (!location || !location.filePath) {
-      continue;
-    }
-
+  for (const location of selectConsensusLocations(resolvedCandidateSets)) {
     const existing = ranges.get(location.filePath);
     if (existing) {
-      existing.startLine = Math.min(
-        existing.startLine,
-        location.candidate.line,
-      );
-      existing.endLine = Math.max(existing.endLine, location.candidate.line);
+      existing.startLine = Math.min(existing.startLine, location.line);
+      existing.endLine = Math.max(existing.endLine, location.line);
     } else {
       ranges.set(location.filePath, {
         filePath: location.filePath,
-        startLine: location.candidate.line,
-        endLine: location.candidate.line,
+        startLine: location.line,
+        endLine: location.line,
       });
     }
   }

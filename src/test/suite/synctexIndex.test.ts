@@ -1,5 +1,14 @@
 import * as assert from 'assert';
-import { parseSynctexIndex, querySynctexIndex } from '../../synctexIndex';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import * as zlib from 'zlib';
+import { decodeSynctexPathCandidates } from '../../sourcePathResolver';
+import {
+  loadSynctexIndex,
+  parseSynctexIndex,
+  querySynctexIndex,
+} from '../../synctexIndex';
 
 suite('built-in SyncTeX index', () => {
   test('selects nearby leaf content and ignores misleading rule nodes', () => {
@@ -49,5 +58,44 @@ x1,21:${scaled(140)},${scaled(100)}
       ),
       [20, 21],
     );
+  });
+
+  test('preserves encoded filename bytes while loading gzip data', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pdf-local-index-'));
+    try {
+      const unit = 65_781.76;
+      const scaled = (value: number): number => Math.round(value * unit);
+      const shiftJisPath = Buffer.from(
+        '63686170746572732f93fa967b2e746578',
+        'hex',
+      );
+      const content = Buffer.concat([
+        Buffer.from('SyncTeX Version:1\nInput:1:'),
+        shiftJisPath,
+        Buffer.from(`
+{1
+(1,7:${scaled(40)},${scaled(80)}:${scaled(40)},${scaled(10)},0
+x1,7:${scaled(50)},${scaled(80)}
+)
+}1
+`),
+      ]);
+      const synctexPath = path.join(root, 'main.synctex.gz');
+      fs.writeFileSync(synctexPath, zlib.gzipSync(content));
+
+      const [location] = querySynctexIndex(loadSynctexIndex(synctexPath), {
+        page: 1,
+        x: 50,
+        y: 78,
+      });
+      assert.ok(location);
+      assert.ok(
+        decodeSynctexPathCandidates(location.input).includes(
+          'chapters/日本.tex',
+        ),
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

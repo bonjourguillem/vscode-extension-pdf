@@ -53,7 +53,10 @@ function readSynctex(pathname: string): string {
       `Expanded SyncTeX data is too large to parse safely: ${pathname}`,
     );
   }
-  return content.toString('utf8');
+  // Input records do not declare their filename encoding. Preserve every byte
+  // so source-path resolution can try UTF-8 and common legacy encodings without
+  // irreversible replacement characters.
+  return content.toString('latin1');
 }
 
 export function parseSynctexIndex(content: string): SynctexIndex {

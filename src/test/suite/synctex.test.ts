@@ -1,5 +1,9 @@
 import * as assert from 'assert';
-import { parseSynctexOutput } from '../../synctex';
+import {
+  parseSynctexOutput,
+  ResolvedSynctexLocation,
+  selectConsensusLocations,
+} from '../../synctex';
 
 suite('SyncTeX output parser', () => {
   test('parses source locations', () => {
@@ -62,5 +66,64 @@ SyncTeX result end
         column: -1,
       },
     ]);
+  });
+
+  test('uses neighboring probes to reject an isolated distant line', () => {
+    const candidate = (
+      filePath: string,
+      line: number,
+      rank: number,
+    ): ResolvedSynctexLocation => ({
+      input: filePath,
+      filePath,
+      line,
+      column: -1,
+      rank,
+    });
+    const selected = selectConsensusLocations([
+      [candidate('/tmp/main.tex', 10, 0), candidate('/tmp/main.tex', 999, 1)],
+      [candidate('/tmp/main.tex', 999, 0), candidate('/tmp/main.tex', 11, 1)],
+      [candidate('/tmp/main.tex', 12, 0), candidate('/tmp/main.tex', 999, 1)],
+    ]);
+
+    assert.deepStrictEqual(
+      selected.map((location) => location.line),
+      [10, 11, 12],
+    );
+  });
+
+  test('preserves a genuine transition between input files', () => {
+    const selected = selectConsensusLocations([
+      [
+        {
+          input: '/tmp/one.tex',
+          filePath: '/tmp/one.tex',
+          line: 8,
+          column: -1,
+          rank: 0,
+        },
+      ],
+      [
+        {
+          input: '/tmp/two.tex',
+          filePath: '/tmp/two.tex',
+          line: 3,
+          column: -1,
+          rank: 0,
+        },
+        {
+          input: '/tmp/one.tex',
+          filePath: '/tmp/one.tex',
+          line: 9,
+          column: -1,
+          rank: 1,
+        },
+      ],
+    ]);
+
+    assert.deepStrictEqual(
+      selected.map((location) => location.filePath),
+      ['/tmp/one.tex', '/tmp/two.tex'],
+    );
   });
 });

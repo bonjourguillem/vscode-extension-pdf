@@ -168,10 +168,12 @@ This produces `pdf/exercises.pdf` and `pdf/exercises.synctex.gz`.
 Selecting PDF text shows **Copy source** and **Go to source**. The mapping is entirely
 local and has two stages:
 
-1. The extension reads the nearby SyncTeX content boxes for the first and last
-   selection rectangles. It ignores box types such as kerns and rules that often
-   carry misleading environment-closing source lines. The native `synctex` command
-   is a fallback when built-in parsing cannot produce a candidate.
+1. The extension groups PDF text rectangles into visual lines and probes each line.
+   It ignores box types such as kerns and rules that often carry misleading
+   environment-closing source lines, then uses neighboring probes to reject isolated
+   jumps to distant source lines. Selections over 128 visual lines are sampled evenly,
+   retaining both endpoints. The native `synctex` command is a fallback when built-in
+   parsing cannot produce a candidate.
 2. SyncTeX normally supplies only an approximate source line. The extension searches
    a bounded neighborhood around that line and compares the selected Unicode text
    with normalized nearby LaTeX. It understands common math commands and punctuation,
@@ -196,6 +198,14 @@ The extension never replaces the source with reconstructed LaTeX. If exact match
 fails, a high-confidence approximate line match may be used. If confidence is too
 low, it safely falls back to the corrected SyncTeX line range.
 
+SyncTeX input filenames are resolved only to real files inside an open workspace.
+Relative inputs are tried from the PDF directory, every ancestor up to the containing
+workspace root, and each workspace root. This supports layouts such as
+`project/build/pdf/main.pdf` with sources in `project/chapters/`. The resolver
+preserves raw filename bytes and verifies UTF-8, common CJK and legacy encodings, plus
+Unicode NFC/NFD forms, against the filesystem. A stale absolute path from a moved
+project is accepted only when its trailing path has one canonical match.
+
 ## Source-selection limitations
 
 - TeX compilation is not reversible. Several source expressions can render the same
@@ -212,6 +222,11 @@ low, it safely falls back to the corrected SyncTeX line range.
   each file rather than guessing one cross-file substring.
 - Selections longer than 20,000 characters and selections shorter than three
   normalized characters use line-level fallback.
+- Every selected visual line is probed up to a limit of 128. Longer selections retain
+  evenly spaced probes and both endpoints rather than sending an unbounded request.
+- Filename encoding detection is best-effort because SyncTeX does not declare the
+  encoding of `Input` records. A decoded path must exist canonically inside an open
+  workspace; ambiguous relocated paths are rejected.
 - Scanned or outlined PDFs without a usable PDF text layer cannot provide selection
   text for refinement.
 - Repeated identical text near the same anchor remains ambiguous; the nearest match
@@ -228,9 +243,11 @@ If the source actions are missing or inaccurate:
 5. Check that the PDF and SyncTeX file timestamps belong to the same build.
 6. If built-in parsing falls back and the command cannot be found, set
    `pdf-preview.synctex.executable` to an absolute path.
-7. For macro-heavy math, keep project macro definitions in an editable `.tex` source
+7. For sources outside the PDF's directory, open a workspace folder that contains
+   both the build directory and the source project tree.
+8. For macro-heavy math, keep project macro definitions in an editable `.tex` source
    file when practical.
-8. If the build terminal is not hidden, verify every task condition listed above and
+9. If the build terminal is not hidden, verify every task condition listed above and
    make sure the exact output PDF was already open.
 
 Generated files can still be ignored by Git. A typical project `.gitignore` includes:

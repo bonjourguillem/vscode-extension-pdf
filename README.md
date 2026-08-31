@@ -29,8 +29,8 @@ guidelines and multi-document examples.
 
 To use the PDF selection source actions, compile with SyncTeX enabled and keep the
 generated SyncTeX data beside the PDF. The extension combines a built-in SyncTeX box
-index with bounded, macro-aware selected-text matching to recover the original source
-span. See
+index, per-visual-line consensus, encoding-aware project path resolution, and bounded
+macro-aware selected-text matching to recover the original source span. See
 [Copying and opening LaTeX source from a PDF selection](docs/synctex-source-actions.md)
 for setup, clipboard format, and troubleshooting.
 
