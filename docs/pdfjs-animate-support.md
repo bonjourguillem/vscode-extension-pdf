@@ -58,17 +58,26 @@ Custom view restoration must wait for `documentinit`, `pagesPromise`, and the ne
 paint. PDF.js can perform a second initial-view pass for mixed-size documents;
 restoring earlier allows that pass to overwrite the saved page and zoom.
 
-### Convert numeric zoom settings
+### Distinguish initial URL zoom from viewer scale
 
 The extension documents numeric zoom values as scale factors: `1.0` means 100%
-and `1.25` means 125%. PDF.js 4's viewer interprets numeric strings as percentages,
-so passing `1.0` directly produces a 1% page. Convert configured scale factors to
-percentage strings before setting `defaultZoomValue`.
+and `1.25` means 125%. PDF.js has two interfaces with different units:
 
-Saved view state from older releases can also contain 1-based numeric values.
-`lib/main.js` migrates positive numeric values up to 10 by multiplying them by
-100 before restoration. New PDF.js percentage values and named modes such as
-`page-width` pass through unchanged.
+- `defaultZoomValue` becomes a URL `zoom` parameter and uses percentages. Convert
+  the extension's configured `1.25` to `125` when setting this option.
+- `pdfViewer.currentScaleValue` uses scale factors in both PDF.js 3 and 4. Set it
+  to `1.25` for 125%, and restore captured values unchanged. Named modes such as
+  `page-width` also pass through unchanged.
+
+Version 1.6.2 incorrectly multiplied saved numeric scales by 100 on restoration,
+so refreshing at 125% produced 12,500%. Its regression test started with `125`
+instead of `1.25`, which hid the error by testing an already extreme zoom.
+Version 1.6.3 removes that conversion and asserts `currentScale` as well as the
+stored scale value. Coverage includes 100%, 125%, 200%, and `page-width`.
+
+If 1.6.2 has already persisted an extreme zoom, select the intended zoom once in
+the toolbar. There is no reliable way to distinguish an accidentally multiplied
+value from a deliberately selected high zoom based on the saved number alone.
 
 ### Accept both marked-content ID formats
 

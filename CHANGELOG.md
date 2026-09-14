@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.3 (2026/09/14)
+
+- Fix numeric zoom increasing by 100 times when refreshing or restoring a PDF.
+  Preserve PDF.js scale factors directly; only the initial URL zoom uses percentages.
+- Verify actual 100%, 125%, 200%, and page-width zoom in browser regressions,
+  including restored reading positions and failed-reload recovery.
+- Correct the maintainer note's zoom guidance and explain the 1.6.2 regression.
+
 ## 1.6.2 (2026/09/14)
 
 - Update the bundled viewer and scripting sandbox to PDF.js 4.10.38, enabling

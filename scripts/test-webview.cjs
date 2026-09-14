@@ -180,6 +180,8 @@ function fixturePdf(pageCount, revision) {
     });
     await page.goto(origin);
     await page.waitForFunction(() => window.PDFViewerApplication?.pdfDocument && PDFViewerApplication.isInitialViewSet);
+    assert.equal(await page.evaluate(() => PDFViewerApplication.pdfViewer.currentScale), 1,
+      'The configured default scale 1.0 must render at 100%');
     await page.waitForFunction(() => [...document.querySelectorAll('.page[data-page-number="1"] .textLayer span:not(.markedContent)')]
       .some(span => span.textContent.includes('Selected source text')));
     await page.evaluate(() => {
@@ -282,7 +284,7 @@ function fixturePdf(pageCount, revision) {
 
     await page.evaluate(() => {
       const viewer = PDFViewerApplication.pdfViewer;
-      viewer.currentScaleValue = '125';
+      viewer.currentScaleValue = '1.25';
       viewer.currentPageNumber = 4;
       viewer.container.scrollTop += 120;
       viewer.update();
@@ -291,9 +293,10 @@ function fixturePdf(pageCount, revision) {
     const capture = () => page.evaluate(() => {
       const viewer = PDFViewerApplication.pdfViewer;
       const element = viewer.getPageView(viewer.currentPageNumber - 1).div;
-      return { page: viewer.currentPageNumber, scale: viewer.currentScaleValue, y: (viewer.container.scrollTop - element.offsetTop) / element.clientHeight };
+      return { page: viewer.currentPageNumber, scale: viewer.currentScale, scaleValue: viewer.currentScaleValue, y: (viewer.container.scrollTop - element.offsetTop) / element.clientHeight };
     });
     const before = await capture();
+    assert.equal(before.scale, 1.25, 'The reload fixture must start at an actual 125% zoom');
     revision++;
     await page.evaluate(() => window.postMessage({ type: 'reload' }));
     await page.waitForFunction((value) => PDFViewerApplication.pdfDocument?.fingerprints[0] === String(value).padStart(32, '0'), revision);
@@ -301,6 +304,7 @@ function fixturePdf(pageCount, revision) {
     const after = await capture();
     assert.equal(after.page, before.page);
     assert.equal(after.scale, before.scale);
+    assert.equal(after.scaleValue, before.scaleValue);
     assert.ok(Math.abs(after.y - before.y) < 0.005, JSON.stringify({ before, after }));
     console.log('PASS changed-fingerprint, mixed-page-size PDF reload preserves page/zoom/scroll');
 
@@ -310,6 +314,7 @@ function fixturePdf(pageCount, revision) {
     const recreated = await capture();
     assert.equal(recreated.page, before.page);
     assert.equal(recreated.scale, before.scale);
+    assert.equal(recreated.scaleValue, before.scaleValue);
     assert.ok(Math.abs(recreated.y - before.y) < 0.005, JSON.stringify({ before, recreated }));
     console.log('PASS webview recreation restores persisted page/zoom/scroll');
 
@@ -324,6 +329,7 @@ function fixturePdf(pageCount, revision) {
     const recovered = await capture();
     assert.equal(recovered.page, before.page);
     assert.equal(recovered.scale, before.scale);
+    assert.equal(recovered.scaleValue, before.scaleValue);
     assert.ok(Math.abs(recovered.y - before.y) < 0.005, JSON.stringify({ before, recovered }));
     console.log('PASS transient failed reload retains the last valid reading position for recovery');
 
@@ -334,6 +340,26 @@ function fixturePdf(pageCount, revision) {
     await page.waitForTimeout(700);
     assert.equal((await capture()).page, 2);
     console.log('PASS shorter rebuilt PDF clamps the restored page to the last page');
+
+    for (const scaleValue of ['1', '2', 'page-width']) {
+      await page.evaluate(value => {
+        PDFViewerApplication.pdfViewer.currentScaleValue = value;
+      }, scaleValue);
+      await page.waitForTimeout(200);
+      const expectedView = await capture();
+      if (scaleValue !== 'page-width') assert.equal(expectedView.scale, Number(scaleValue));
+      revision++;
+      await page.evaluate(() => window.postMessage({ type: 'reload' }));
+      await page.waitForFunction(value => PDFViewerApplication.pdfDocument?.fingerprints[0] === String(value).padStart(32, '0'), revision);
+      await page.waitForTimeout(700);
+      const refreshedView = await capture();
+      // Named fit modes recompute their scale from page dimensions and can
+      // differ by floating-point rounding after a reload.
+      assert.ok(Math.abs(refreshedView.scale - expectedView.scale) < 1e-12,
+        `Refresh changed the actual ${scaleValue} scale: ${expectedView.scale} -> ${refreshedView.scale}`);
+      assert.equal(refreshedView.scaleValue, scaleValue, 'Refresh must preserve named zoom modes and numeric factors');
+    }
+    console.log('PASS refresh preserves actual 100%, 200%, and page-width zoom');
 
     const animationSource = String.raw`\documentclass{article}
 \usepackage[paperwidth=7cm,paperheight=4cm,margin=5mm]{geometry}
