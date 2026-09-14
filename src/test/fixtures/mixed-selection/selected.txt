@@ -1,0 +1,14 @@
+1.6 Greedy optimality implies the matroid axioms
+Proof of the converse
+Assume greedy returns a maximum-weight base for every choice of weights. To prove
+the reverse implication of Theorem 1.1, we show that I must satisfy downward closure and
+extension: if either axiom fails, we can construct weights for which greedy is not optimal.
+(i) If downward closure fails
+There are sets S ⊂ T with S /∈ I but T ∈ I. Assign weights
+w(e) =
+
+
+
+2, e ∈ S,
+1, e ∈ T \ S,
+0, e /∈ T.

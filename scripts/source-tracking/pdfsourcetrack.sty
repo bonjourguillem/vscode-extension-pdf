@@ -1,0 +1,11 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{pdfsourcetrack}[2026/09/14 Compiled source attribution]
+\RequirePackage{luatexbase}
+\directlua{dofile(kpse.find_file('tracking.lua'))}
+% No additional TeX group: counters, definitions, and paragraph settings retain
+% their normal scope. Attribute state is restored by the Lua stack.
+\protected\long\def\PDFSourceSpan#1#2{\directlua{pdfsourcetrack.enter(#1)}#2\directlua{pdfsourcetrack.leave()}}
+\AddToHook{shipout/before}{\directlua{pdfsourcetrack.shipout()}}
+\AddToHook{enddocument/afterlastpage}{\directlua{pdfsourcetrack.finish()}}
+\AtBeginDocument{\ifdefined\pdfstringdefDisableCommands
+  \pdfstringdefDisableCommands{\def\PDFSourceSpan#1#2{#2}}\fi}

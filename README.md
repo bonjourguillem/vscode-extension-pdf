@@ -8,14 +8,34 @@ It displays PDF files directly in Visual Studio Code.
 
 - Respect the configured default sidebar visibility when a PDF opens.
 - Add a **Refresh PDF** toolbar button and command.
+- Show a small **Recompile** icon beside Refresh only when saved build inputs are newer than the PDF. It runs the matching task without saving editor changes.
 - Bind refresh to <kbd>Cmd+R</kbd> on macOS and <kbd>Ctrl+R</kbd> on Windows and Linux.
 - Preserve the current page, zoom, rotation, display mode, and scroll position when refreshing.
+- Restore that view after recompilation or webview recreation, including changed
+  PDF fingerprints and page sizes. Keep the rendered PDF open during temporary
+  deletion or incomplete compiler output.
 - Reliably refresh PDFs replaced atomically by tools such as `latexmk`, including
   delete/create event sequences.
 - Hide the task terminal after a successful LaTeX build of an open PDF, while keeping
   failed build output visible.
 - Show **Copy source** and **Go to source** when selected PDF text can be mapped back
   to LaTeX with SyncTeX.
+- Copy the LaTeX source for the current PDF selection with
+  <kbd>Cmd+C</kbd> on macOS or <kbd>Ctrl+C</kbd> on Windows and Linux.
+  Add <kbd>Shift</kbd> to copy the rendered PDF text instead. Uncertain source
+  matches leave the clipboard untouched and show an error. Both source actions
+  share the same verified span; navigation explicitly labels approximate fallbacks
+  in the popup and VS Code status bar.
+- Recognize formatting in custom headings, ordinary numbered list labels, math
+  primes, and PDF.js set-difference glyphs when matching PDF selections to source.
+- Use project-local macro definitions and observed composite math glyphs, including
+  long implication arrows extracted as multiple characters.
+- **Alt+click** (**Option+click** on macOS) a diagram to open its drawing environment
+  in the LaTeX source, including connectors without selectable text.
+- Show **Recompile the document !** in the toolbar when saved build
+  inputs are newer than the PDF. Outdated source selections cannot be copied.
+- Render interactive LaTeX `animate` content, including autoplay, looping, and
+  player controls, through the bundled PDF.js 4.10 scripting sandbox.
 
 ## LaTeX build tasks
 
@@ -23,8 +43,8 @@ For a reusable new-project checklist, start with
 [LaTeX project setup](docs/LATEX_SETUP.md).
 
 The success-only terminal behavior uses a deliberately structured VS Code task. Its
-label, process command, arguments, and inferred output PDF must meet the documented
-rules. See [Configuring LaTeX build tasks](docs/latex-build-tasks.md) for complete
+process command, arguments, and inferred output PDF must meet the documented
+rules; its label can be chosen freely. See [Configuring LaTeX build tasks](docs/latex-build-tasks.md) for complete
 guidelines and multi-document examples.
 
 To use the PDF selection source actions, compile with SyncTeX enabled and keep the
@@ -34,10 +54,30 @@ macro-aware selected-text matching to recover the original source span. See
 [Copying and opening LaTeX source from a PDF selection](docs/synctex-source-actions.md)
 for setup, clipboard format, and troubleshooting.
 
+Repeatable unit, browser, and full-PDF dataset checks are described in
+[Regression testing](docs/regression-testing.md). The corpus audit records unresolved
+selections and fails configured regression assertions; it does not treat scanning
+every page as proof that every selection is an exact source match.
+The [PDF.js and LaTeX `animate` maintainer note](docs/pdfjs-animate-support.md)
+documents the scripting architecture, VS Code worker constraint, compatibility
+migrations, and required upgrade tests.
+Remaining matching and integration work is recorded in [TODO.md](TODO.md).
+
+The symbol catalog covers 2,398 standalone math symbols and 44 accents. See
+[the catalog provenance](vendor/unicode-math/README.md) for its source and license.
+
+## Compilation-time source tracking
+
+An optional LuaLaTeX build records source identities for rendering macros and TikZ
+labels, including generated proof-step numbers. See the
+[supported subset and build instructions](docs/compiled-source-tracking.md) and
+[benchmark and validation results](docs/source-tracking-validation.md).
+
 ## Build and install
 
 Development requires Node.js 22 or newer. Install the dependencies, run all
-quality checks and tests, and create a VSIX package:
+quality checks and tests, and create a VSIX package. `npm run check` includes the
+Node-based regression suite; `npm test` additionally runs it in a VS Code host:
 
 ```bash
 npm ci

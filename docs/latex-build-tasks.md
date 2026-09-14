@@ -4,21 +4,25 @@ For a single start-to-finish checklist covering both builds and PDF-to-source
 selection, see [LaTeX project setup](LATEX_SETUP.md).
 
 The extension can hide VS Code's terminal panel after a successful LaTeX build. It
-does so only when the build produces a PDF that is currently open in this PDF viewer.
+also reveals the existing PDF tab, preserving its view. This happens only when the
+build produces a PDF already open in this viewer.
 Failed builds remain visible so their output can be inspected.
 
 The PDF preview also refreshes for builds launched outside VS Code. File-system
 events are debounced briefly, and change, create, and delete events are reconciled
 against the final output path. This supports builders such as `latexmk` that may
 write a PDF in an auxiliary directory and then atomically replace the output PDF.
-A PDF preview closes only when the file is still absent after that reconciliation.
+The rendered preview stays open while the PDF is missing or incomplete. A header
+and completed PDF trailer are checked before reloading; the toolbar reports when
+the output is unavailable. Page, zoom and scroll are restored after the new PDF
+loads, even if its fingerprint or page sizes changed.
 
 ## Trigger conditions
 
 All of the following must be true:
 
 1. At least one PDF is open in this extension before the task starts.
-2. The task label starts with `LaTeX: Build` (matching case and spacing).
+2. The task label can be any descriptive name. `LaTeX: Build` remains a useful convention.
 3. The task uses `"type": "process"` and directly runs one of these commands:
    `latexmk`, `pdflatex`, `xelatex`, `lualatex`, or `tectonic`.
 4. One task argument ends in `.tex`.
@@ -75,8 +79,8 @@ designed to preserve.
 
 ## Projects with several LaTeX documents
 
-Create one task per document. Give every task a label beginning with `LaTeX: Build`
-and make its input and output paths unambiguous:
+Create one task per document, give each a descriptive label, and make its input
+and output paths unambiguous:
 
 ```jsonc
 {
@@ -139,7 +143,13 @@ The extension recognizes both separate and equals-sign forms of these options:
 
 Without an output-directory option, the extension expects the PDF in the task's
 working directory. Without a job name, it expects the PDF filename to use the `.tex`
-input's basename.
+input's basename. `latexmk -cd` is recognized, and dotted job names are preserved.
+
+Current-file tasks using `${file}`, `${fileDirname}`, `${fileBasename}` and related
+variables are resolved using the source editor captured when the task starts, before
+the terminal takes focus. If that source is unavailable, unresolved variables are
+rejected rather than guessing a PDF. A preview explicitly closed during a build is
+not reopened.
 
 For example:
 

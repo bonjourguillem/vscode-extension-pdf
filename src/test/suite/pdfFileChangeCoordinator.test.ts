@@ -6,17 +6,43 @@ function wait(milliseconds: number): Promise<void> {
 }
 
 suite('PDF file-change coordinator', () => {
+  test('reloads the same preview after a replacement exceeds the debounce interval', async () => {
+    let exists = false;
+    let missing = 0;
+    let reloads = 0;
+    const coordinator = new PdfFileChangeCoordinator(
+      {
+        exists: (): Promise<boolean> => Promise.resolve(exists),
+        missing: (): void => {
+          missing += 1;
+        },
+        reload: (): void => {
+          reloads += 1;
+        },
+      },
+      5,
+    );
+    coordinator.notify();
+    await wait(20);
+    assert.strictEqual(missing, 1);
+    assert.strictEqual(reloads, 0);
+    exists = true;
+    coordinator.notify();
+    await wait(20);
+    assert.strictEqual(reloads, 1);
+    coordinator.dispose();
+  });
   test('coalesces an event burst into one reload', async () => {
     let reloads = 0;
-    let closes = 0;
+    let missingNotifications = 0;
     const coordinator = new PdfFileChangeCoordinator(
       {
         exists: (): Promise<boolean> => Promise.resolve(true),
         reload: (): void => {
           reloads += 1;
         },
-        close: (): void => {
-          closes += 1;
+        missing: (): void => {
+          missingNotifications += 1;
         },
       },
       5,
@@ -28,22 +54,22 @@ suite('PDF file-change coordinator', () => {
     await wait(20);
 
     assert.strictEqual(reloads, 1);
-    assert.strictEqual(closes, 0);
+    assert.strictEqual(missingNotifications, 0);
     coordinator.dispose();
   });
 
   test('reloads a PDF that exists after an atomic replacement', async () => {
     let exists = false;
     let reloads = 0;
-    let closes = 0;
+    let missingNotifications = 0;
     const coordinator = new PdfFileChangeCoordinator(
       {
         exists: (): Promise<boolean> => Promise.resolve(exists),
         reload: (): void => {
           reloads += 1;
         },
-        close: (): void => {
-          closes += 1;
+        missing: (): void => {
+          missingNotifications += 1;
         },
       },
       10,
@@ -55,21 +81,21 @@ suite('PDF file-change coordinator', () => {
     await wait(30);
 
     assert.strictEqual(reloads, 1);
-    assert.strictEqual(closes, 0);
+    assert.strictEqual(missingNotifications, 0);
     coordinator.dispose();
   });
 
-  test('closes the preview when the PDF remains deleted', async () => {
+  test('reports a missing PDF without closing the rendered preview', async () => {
     let reloads = 0;
-    let closes = 0;
+    let missingNotifications = 0;
     const coordinator = new PdfFileChangeCoordinator(
       {
         exists: (): Promise<boolean> => Promise.resolve(false),
         reload: (): void => {
           reloads += 1;
         },
-        close: (): void => {
-          closes += 1;
+        missing: (): void => {
+          missingNotifications += 1;
         },
       },
       5,
@@ -79,21 +105,21 @@ suite('PDF file-change coordinator', () => {
     await wait(20);
 
     assert.strictEqual(reloads, 0);
-    assert.strictEqual(closes, 1);
+    assert.strictEqual(missingNotifications, 1);
     coordinator.dispose();
   });
 
   test('cancels pending work when disposed', async () => {
     let reloads = 0;
-    let closes = 0;
+    let missingNotifications = 0;
     const coordinator = new PdfFileChangeCoordinator(
       {
         exists: (): Promise<boolean> => Promise.resolve(true),
         reload: (): void => {
           reloads += 1;
         },
-        close: (): void => {
-          closes += 1;
+        missing: (): void => {
+          missingNotifications += 1;
         },
       },
       5,
@@ -104,6 +130,6 @@ suite('PDF file-change coordinator', () => {
     await wait(20);
 
     assert.strictEqual(reloads, 0);
-    assert.strictEqual(closes, 0);
+    assert.strictEqual(missingNotifications, 0);
   });
 });

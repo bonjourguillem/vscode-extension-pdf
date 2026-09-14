@@ -1,0 +1,100 @@
+[
+  {
+    "source": "$q\\Longrightarrow z$",
+    "selected": "q =⇒ z"
+  },
+  {
+    "source": "$q\\Longleftarrow z$",
+    "selected": "q ⇐= z"
+  },
+  {
+    "source": "$q\\Longleftrightarrow z$",
+    "selected": "q ⇐⇒ z"
+  },
+  {
+    "source": "$q\\longrightarrow z$",
+    "selected": "q −→ z"
+  },
+  {
+    "source": "$q\\longleftarrow z$",
+    "selected": "q ←− z"
+  },
+  {
+    "source": "$q\\longleftrightarrow z$",
+    "selected": "q ←→ z"
+  },
+  {
+    "source": "$q\\notin z$",
+    "selected": "q /∈ z"
+  },
+  {
+    "source": "$q\\ast z$",
+    "selected": "q ∗ z"
+  },
+  {
+    "source": "$q^* z$",
+    "selected": "q∗z"
+  },
+  {
+    "source": "$q\\square z$",
+    "selected": "q□z"
+  },
+  {
+    "source": "G\\\"odel and L\\\"owenheim--Skolem",
+    "selected": "Gödel and Löwenheim–Skolem"
+  },
+  {
+    "source": "\\textcolor{red}{coloured text}",
+    "selected": "coloured text"
+  },
+  {
+    "source": "$q\\mapsto z$",
+    "selected": "q 7 → z"
+  },
+  {
+    "source": "$q\\longmapsto z$",
+    "selected": "q 7 −→ z"
+  },
+  {
+    "source": "$q\\|z\\|$",
+    "selected": "q∥z∥"
+  },
+  {
+    "source": "$q_{\\rm yes}z$",
+    "selected": "qyesz"
+  },
+  {
+    "source": "$q--z$",
+    "selected": "q − −z"
+  },
+  {
+    "source": "$q=\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}.$",
+    "selected": "q =\n(a b\nc d\n)\n."
+  },
+  {
+    "source": "$q\\Delta z$",
+    "selected": "q∆z"
+  },
+  {
+    "source": "$q\\cdot z$",
+    "selected": "q · z"
+  },
+  {
+    "source": "$q\\dot{\\cup}z$",
+    "selected": "q  ̇∪z"
+  },
+  {
+    "source": "$q\\overline{z}$",
+    "selected": "qz",
+    "expectedExact": false,
+    "reason": "The overline is a drawn rule, absent from PDF.js text; deleting it would change the expression."
+  },
+  {
+    "source": "$x_i^*=y_j^+$",
+    "selected": "x∗\ni = y+\nj"
+  },
+  {
+    "source": "$q\\text{\\rm yes}z$",
+    "selected": "qyesz"
+  }
+]

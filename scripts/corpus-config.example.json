@@ -1,0 +1,25 @@
+{
+  "documents": [
+    {
+      "name": "my-lecture-notes",
+      "pdf": "/absolute/path/to/project/main.pdf",
+      "roots": ["/absolute/path/to/project"],
+      "assertions": [
+        {
+          "name": "known implication selection",
+          "probes": [{ "page": 1, "x": 250, "y": 180 }],
+          "text": "x =⇒ y",
+          "matchKind": "exact",
+          "sourceIncludes": "\\Longrightarrow"
+        },
+        {
+          "name": "diagram navigation",
+          "probes": [{ "page": 1, "x": 250, "y": 360 }],
+          "sourceKind": "position",
+          "matchKind": "diagram",
+          "sourceIncludes": "\\begin{tikzpicture}"
+        }
+      ]
+    }
+  ]
+}

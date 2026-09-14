@@ -1,7 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 
-const latexBuildTaskPrefix = 'LaTeX: Build';
 const supportedCompilers = new Set([
   'latexmk',
   'lualatex',
@@ -12,6 +11,7 @@ const supportedCompilers = new Set([
 
 interface OpenPdfProvider {
   hasOpenPreview(resource: vscode.Uri): boolean;
+  revealPreview(resource: vscode.Uri): void;
 }
 
 function getTaskWorkspaceFolder(
@@ -30,18 +30,45 @@ function getTaskWorkspaceFolder(
 function resolveTaskVariables(
   value: string,
   taskWorkspaceFolder: vscode.WorkspaceFolder | undefined,
+  sourceFile: vscode.Uri | undefined,
 ): string {
+  const filePath =
+    sourceFile?.scheme === 'file' ? sourceFile.fsPath : undefined;
+  const workspacePath = taskWorkspaceFolder?.uri.fsPath;
+  const fileVariables: Record<string, string | undefined> = {
+    file: filePath,
+    fileDirname: filePath ? path.dirname(filePath) : undefined,
+    fileBasename: filePath ? path.basename(filePath) : undefined,
+    fileBasenameNoExtension: filePath
+      ? path.basename(filePath, path.extname(filePath))
+      : undefined,
+    fileExtname: filePath ? path.extname(filePath) : undefined,
+    relativeFile:
+      filePath && workspacePath
+        ? path.relative(workspacePath, filePath)
+        : undefined,
+    relativeFileDirname:
+      filePath && workspacePath
+        ? path.dirname(path.relative(workspacePath, filePath))
+        : undefined,
+    workspaceFolderBasename: workspacePath
+      ? path.basename(workspacePath)
+      : undefined,
+    cwd: workspacePath,
+  };
   return value.replace(
-    /\$\{workspaceFolder(?::([^}]+))?\}/g,
-    (match: string, folderName: string | undefined) => {
-      if (!folderName) {
-        return taskWorkspaceFolder?.uri.fsPath || match;
+    /\$\{([^}:]+)(?::([^}]+))?\}/g,
+    (match: string, variable: string, folderName: string | undefined) => {
+      if (variable !== 'workspaceFolder') {
+        return fileVariables[variable] ?? match;
       }
-
+      if (!folderName) {
+        return workspacePath ?? match;
+      }
       const namedFolder = vscode.workspace.workspaceFolders?.find(
         (folder) => folder.name === folderName,
       );
-      return namedFolder?.uri.fsPath || match;
+      return namedFolder?.uri.fsPath ?? match;
     },
   );
 }
@@ -50,7 +77,7 @@ function resolvePath(
   value: string | undefined,
   relativeTo: string | undefined,
 ): string | undefined {
-  if (!value) {
+  if (!value || /\$\{[^}]+\}/u.test(value)) {
     return undefined;
   }
   if (path.isAbsolute(value)) {
@@ -100,11 +127,10 @@ function stripOuterQuotes(value: string): string {
   return value;
 }
 
-export function inferLatexOutputPdf(task: vscode.Task): vscode.Uri | undefined {
-  if (!task.name.startsWith(latexBuildTaskPrefix)) {
-    return undefined;
-  }
-
+export function inferLatexOutputPdf(
+  task: vscode.Task,
+  sourceFile?: vscode.Uri,
+): vscode.Uri | undefined {
   const execution = task.execution;
   if (!(execution instanceof vscode.ProcessExecution)) {
     return undefined;
@@ -114,31 +140,49 @@ export function inferLatexOutputPdf(task: vscode.Task): vscode.Uri | undefined {
   const compiler = path
     .basename(
       stripOuterQuotes(
-        resolveTaskVariables(execution.process, workspaceFolder),
+        resolveTaskVariables(execution.process, workspaceFolder, sourceFile),
       ),
     )
     .replace(/\.exe$/i, '')
     .toLowerCase();
-  if (!supportedCompilers.has(compiler)) {
+  if (!supportedCompilers.has(compiler) && compiler !== 'node') {
     return undefined;
   }
 
   const args = execution.args.map((arg) =>
-    stripOuterQuotes(resolveTaskVariables(arg, workspaceFolder)),
+    stripOuterQuotes(resolveTaskVariables(arg, workspaceFolder, sourceFile)),
   );
   const workspacePath = workspaceFolder?.uri.fsPath;
   const cwd = resolvePath(
     execution.options?.cwd
-      ? resolveTaskVariables(execution.options.cwd, workspaceFolder)
+      ? resolveTaskVariables(execution.options.cwd, workspaceFolder, sourceFile)
       : workspacePath,
     workspacePath,
   );
+  if (compiler === 'node') {
+    if (
+      !args[0] ||
+      path.basename(args[0]) !== 'build.cjs' ||
+      path.basename(path.dirname(args[0])) !== 'source-tracking'
+    )
+      return undefined;
+    const root = resolvePath(findOptionValue(args, ['--root']), cwd);
+    const entry = findOptionValue(args, ['--entry']) || 'main.tex';
+    const output = findOptionValue(args, ['--output']);
+    if (!root || !entry.endsWith('.tex')) return undefined;
+    const pdf = resolvePath(output || entry.slice(0, -4) + '.pdf', root);
+    return pdf ? vscode.Uri.file(pdf) : undefined;
+  }
   const texArgument = findLastTexArgument(args);
   const texPath = texArgument ? resolvePath(texArgument, cwd) : undefined;
   if (!texPath) {
     return undefined;
   }
 
+  const outputBase =
+    compiler === 'latexmk' && args.includes('-cd')
+      ? path.dirname(texPath)
+      : cwd;
   const outputDirectoryArgument = findOptionValue(args, [
     '-outdir',
     '--outdir',
@@ -146,18 +190,70 @@ export function inferLatexOutputPdf(task: vscode.Task): vscode.Uri | undefined {
     '--output-directory',
   ]);
   const outputDirectory = outputDirectoryArgument
-    ? resolvePath(outputDirectoryArgument, cwd)
-    : cwd;
+    ? resolvePath(outputDirectoryArgument, outputBase)
+    : outputBase;
   if (!outputDirectory) {
     return undefined;
   }
 
   const jobName = findOptionValue(args, ['-jobname', '--jobname']);
+  if (jobName && /\$\{[^}]+\}/u.test(jobName)) {
+    return undefined;
+  }
   const outputName = jobName
-    ? `${path.basename(jobName, path.extname(jobName))}.pdf`
+    ? `${path.basename(jobName)}.pdf`
     : `${path.basename(texPath, path.extname(texPath))}.pdf`;
 
   return vscode.Uri.file(path.resolve(outputDirectory, outputName));
+}
+
+/** Start the configured task which actually produces this PDF. File-dependent
+ * tasks are not guessed from the active editor: that editor is now the PDF.
+ */
+export async function recompilePdf(resource: vscode.Uri): Promise<void> {
+  const matches = (task: vscode.Task): boolean =>
+    inferLatexOutputPdf(task)?.fsPath === resource.fsPath;
+  if (vscode.tasks.taskExecutions.some((running) => matches(running.task))) {
+    void vscode.window.showInformationMessage(
+      'This PDF is already being compiled.',
+    );
+    return;
+  }
+  const candidates = (await vscode.tasks.fetchTasks()).filter(matches);
+  if (!candidates.length) {
+    throw new Error(
+      'No LaTeX build task targets this PDF. Configure a direct compiler process task with an explicit .tex input and output path; ${file} refers to the active PDF here.',
+    );
+  }
+  const defaults = candidates.filter((task) => task.group?.isDefault);
+  const preferred = defaults.length === 1 ? defaults : candidates;
+  const task =
+    preferred.length === 1
+      ? preferred[0]
+      : (
+          await vscode.window.showQuickPick(
+            preferred.map((candidate) => ({
+              label: candidate.name,
+              task: candidate,
+            })),
+            { placeHolder: 'Choose the LaTeX task to recompile this PDF' },
+          )
+        )?.task;
+  if (!task) return;
+  // VS Code otherwise saves dirty editors implicitly before executeTask.
+  // Keep compilation based on disk contents, including when another editor is dirty.
+  const taskSettings = vscode.workspace.getConfiguration('task');
+  if (taskSettings.get<string>('saveBeforeRun') !== 'never') {
+    await taskSettings.update(
+      'saveBeforeRun',
+      'never',
+      vscode.ConfigurationTarget.Workspace,
+    );
+  }
+  // Another request may have started the build while a picker was open.
+  if (!vscode.tasks.taskExecutions.some((running) => matches(running.task))) {
+    await vscode.tasks.executeTask(task);
+  }
 }
 
 export function registerLatexBuildTerminalHandling(
@@ -165,25 +261,48 @@ export function registerLatexBuildTerminalHandling(
   provider: OpenPdfProvider,
 ): void {
   const matchingBuilds = new Map<vscode.TaskExecution, vscode.Uri>();
+  const sourceContexts = new Map<
+    vscode.TaskExecution,
+    vscode.Uri | undefined
+  >();
+
+  const rememberBuild = (execution: vscode.TaskExecution): void => {
+    const sourceFile = sourceContexts.has(execution)
+      ? sourceContexts.get(execution)
+      : vscode.window.activeTextEditor?.document.uri;
+    sourceContexts.set(execution, sourceFile);
+    const outputPdf = inferLatexOutputPdf(execution.task, sourceFile);
+    if (outputPdf && provider.hasOpenPreview(outputPdf)) {
+      matchingBuilds.set(execution, outputPdf);
+    }
+  };
 
   context.subscriptions.push(
-    vscode.tasks.onDidStartTaskProcess((event) => {
-      const outputPdf = inferLatexOutputPdf(event.execution.task);
-      if (outputPdf && provider.hasOpenPreview(outputPdf)) {
-        matchingBuilds.set(event.execution, outputPdf);
-      }
-    }),
+    // Capture file variables before the task terminal takes focus. The process
+    // event is also useful if VS Code supplies a substituted execution there.
+    vscode.tasks.onDidStartTask((event) => rememberBuild(event.execution)),
+    vscode.tasks.onDidStartTaskProcess((event) =>
+      rememberBuild(event.execution),
+    ),
     vscode.tasks.onDidEndTaskProcess((event) => {
       const outputPdf = matchingBuilds.get(event.execution);
       matchingBuilds.delete(event.execution);
+      sourceContexts.delete(event.execution);
 
       if (
         outputPdf &&
         event.exitCode === 0 &&
         provider.hasOpenPreview(outputPdf)
       ) {
-        vscode.commands.executeCommand('workbench.action.closePanel');
+        // Reveal the existing panel so its saved page/zoom remain intact. Do
+        // not reopen a PDF which the user explicitly closed during compilation.
+        provider.revealPreview(outputPdf);
+        void vscode.commands.executeCommand('workbench.action.closePanel');
       }
+    }),
+    vscode.tasks.onDidEndTask((event) => {
+      matchingBuilds.delete(event.execution);
+      sourceContexts.delete(event.execution);
     }),
   );
 }

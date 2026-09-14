@@ -55,7 +55,8 @@ The pair is $\pair{m}{n}$.
   });
 
   test('closes a superscript group without including trailing row syntax', () => {
-    const source = String.raw`  h(c^\A)&=c^{\mathcal B},\\`;
+    const source = String.raw`\newcommand{\A}{\mathcal A}
+  h(c^\A)&=c^{\mathcal B},\\`;
     const match = findLatexSourceMatch(source, 'h(cᴬ) = cᴮ', 1, 1);
 
     assert.ok(match);
@@ -161,5 +162,197 @@ b}`,
 
   test('does not refine selections that are too short to identify safely', () => {
     assert.strictEqual(findLatexSourceMatch('x + y', 'x', 1, 1), undefined);
+  });
+
+  test('recovers PDF.js math glyphs from a distant align closing line', () => {
+    const equation = String.raw`\M,s\models t_1=t_2
+  &\iff \llbracket t_1\rrbracket^\M_s=\llbracket t_2\rrbracket^\M_s`;
+    const source = [
+      String.raw`\newcommand{\M}{\mathcal{M}}`,
+      String.raw`\begin{align*}`,
+      equation + String.raw`,\\`,
+      ...Array.from({ length: 30 }, (_, index) => `x_{${index}} &= y,\\\\`),
+      String.raw`\end{align*}`,
+    ].join('\n');
+    const anchor = source.split('\n').length;
+    const match = findLatexSourceMatch(
+      source,
+      'M, s |= t1 = t2 ⇐⇒ Jt1KM\ns = Jt2KM\ns',
+      anchor,
+      anchor,
+    );
+    assert.ok(match);
+    assert.strictEqual(match.exact, true);
+    assert.strictEqual(
+      source.slice(match.startOffset, match.endOffset),
+      equation,
+    );
+  });
+
+  test('matches Unicode and composite math symbols to the same source', () => {
+    const source = String.raw`\mathcal M,s\models t_1=t_2 &\iff \llbracket t_1\rrbracket^{\mathcal M}_s`;
+    for (const selection of ['M,s⊨t1=t2⇔⟦t1⟧Ms', 'M,s|=t1=t2⇐⇒Jt1KMs']) {
+      const match = findLatexSourceMatch(source, selection, 1, 1);
+      assert.ok(match?.exact);
+      assert.strictEqual(
+        source.slice(match.startOffset, match.endOffset),
+        source,
+      );
+    }
+  });
+
+  test('does not treat ordinary J and K as double brackets', () => {
+    assert.strictEqual(findLatexSourceMatch('JabcK', '⟦abc⟧', 1, 1), undefined);
+  });
+
+  test('ignores commented delimiters and handles nested math environments', () => {
+    const source = [
+      String.raw`\begin{equation}`,
+      String.raw`\begin{split}`,
+      String.raw`x+y &= z % \end{equation}`,
+      ...Array<string>(25).fill(String.raw`a &= b,\\`),
+      String.raw`\end{split}`,
+      String.raw`\end{equation}`,
+    ].join('\n');
+    const anchor = source.split('\n').length;
+    const match = findLatexSourceMatch(source, 'x+y=z', anchor, anchor);
+    assert.ok(match?.exact);
+    assert.strictEqual(
+      source.slice(match.startOffset, match.endOffset),
+      'x+y &= z',
+    );
+  });
+
+  test('does not expand a search into a commented-out environment', () => {
+    const source = [
+      String.raw`% \begin{align*}`,
+      'uniqueselectedtext',
+      ...Array<string>(30).fill('other text'),
+      String.raw`\end{align*}`,
+    ].join('\n');
+    const anchor = source.split('\n').length;
+    assert.strictEqual(
+      findLatexSourceMatch(source, 'uniqueselectedtext', anchor, anchor),
+      undefined,
+    );
+  });
+
+  const satisfactionRows = String.raw`\newcommand{\M}{\mathcal M}\begin{align*}
+\M,s\models (\varphi\lor\psi)
+  &\iff \M,s\models\varphi\text{ or }\M,s\models\psi,\\
+\M,s\models (\varphi\to\psi)
+  &\iff \M,s\not\models\varphi\text{ or }\M,s\models\psi,\\
+\end{align*}`;
+  const implication = String.raw`\M,s\models (\varphi\to\psi)
+  &\iff \M,s\not\models\varphi\text{ or }\M,s\models\psi`;
+
+  test('copies the implication selected in PDF.js instead of two neighboring half-rows', () => {
+    // Actual PDF.js text from first_order_logic_prerequisites.pdf, page 17.
+    const selected = 'M, s |= (φ → ψ) ⇐⇒ M, s ̸ |= φ or M, s |= ψ,';
+    for (const anchor of [3, 4, 6]) {
+      const match = findLatexSourceMatch(
+        satisfactionRows,
+        selected,
+        anchor,
+        anchor,
+      );
+      assert.ok(match?.exact);
+      assert.strictEqual(
+        satisfactionRows.slice(match.startOffset, match.endOffset),
+        implication + ',',
+      );
+    }
+  });
+
+  test('recognizes Unicode and overlay encodings without losing negation', () => {
+    for (const symbol of ['⊭', '⊭', '̸⊨', '|≠', '̸ |=']) {
+      const match = findLatexSourceMatch(
+        satisfactionRows,
+        `M,s⊨(φ→ψ)⇔M,s${symbol}φ or M,s⊨ψ`,
+        3,
+        4,
+      );
+      assert.ok(match?.exact, symbol);
+      assert.strictEqual(
+        satisfactionRows.slice(match.startOffset, match.endOffset),
+        implication,
+      );
+    }
+    assert.notStrictEqual(
+      normalizePdfSelection('M,s⊨φ'),
+      normalizePdfSelection('M,s⊭φ'),
+    );
+  });
+
+  test('uses symbol order to recover a row with a minor PDF extraction error', () => {
+    const match = findLatexSourceMatch(
+      satisfactionRows,
+      'M,s|=(φ→ψ)⇐⇒M,s̸|=φ or M,s|=ϑ,',
+      3,
+      4,
+    );
+    assert.ok(match);
+    assert.strictEqual(match.exact, false);
+    assert.strictEqual(
+      satisfactionRows.slice(match.startOffset, match.endOffset),
+      implication + String.raw`,\\`,
+    );
+  });
+
+  test('rejects reordered text that shares the same bigrams', () => {
+    assert.strictEqual(
+      findLatexSourceMatch('abcXdefXghiXjklX', 'ghiXjklXabcXdefX', 1, 1),
+      undefined,
+    );
+  });
+
+  test('still matches a selection covering multiple complete equation rows', () => {
+    const match = findLatexSourceMatch(
+      satisfactionRows,
+      'M,s|=(φ∨ψ)⇐⇒M,s|=φ or M,s|=ψ,\nM,s|=(φ→ψ)⇐⇒M,s̸|=φ or M,s|=ψ,',
+      3,
+      4,
+    );
+    assert.ok(match?.exact);
+    assert.strictEqual(
+      satisfactionRows.slice(match.startOffset, match.endOffset),
+      satisfactionRows.slice(
+        satisfactionRows.indexOf('\\M,s'),
+        satisfactionRows.lastIndexOf(',') + 1,
+      ),
+    );
+  });
+
+  test('keeps positive satisfaction on the disjunction row', () => {
+    const match = findLatexSourceMatch(
+      satisfactionRows,
+      'M,s⊨(φ∨ψ)⇔M,s⊨φ or M,s⊨ψ,',
+      4,
+      5,
+    );
+    assert.ok(match?.exact);
+    assert.strictEqual(
+      satisfactionRows.slice(match.startOffset, match.endOffset),
+      String.raw`\M,s\models (\varphi\lor\psi)
+  &\iff \M,s\models\varphi\text{ or }\M,s\models\psi,`,
+    );
+  });
+
+  test('includes the not command when selecting a negated relation', () => {
+    const source = String.raw`\newcommand{\M}{\mathcal M} a \not= b; \M,s\not\models\varphi`;
+    for (const selected of ['M,s⊭φ', 'M,s|̸=φ']) {
+      const match = findLatexSourceMatch(source, selected, 1, 1);
+      assert.ok(match?.exact);
+      assert.strictEqual(
+        source.slice(match.startOffset, match.endOffset),
+        String.raw`\M,s\not\models\varphi`,
+      );
+    }
+    const match = findLatexSourceMatch(source, 'a≠b', 1, 1);
+    assert.ok(match?.exact);
+    assert.strictEqual(
+      source.slice(match.startOffset, match.endOffset),
+      String.raw`a \not= b`,
+    );
   });
 });

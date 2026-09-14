@@ -1,0 +1,3 @@
+{
+  "selected": "Insight: the two properties used in the proof\nThe proof is based on the following two facts:\n1. Downward closure: If B + e is acyclic, then B′ + e is acyclic for every B′ ⊆ B.\n2. Extension: For any acyclic edge sets A, B ⊆ E with |A| > |B|, there exists an edge e ∈ A\\B\nsuch that B + e is acyclic.\n"
+}

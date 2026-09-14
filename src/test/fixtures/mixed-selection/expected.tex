@@ -1,0 +1,14 @@
+\subsection{Greedy optimality implies the matroid axioms}
+\label{sec:matroid-greedy-converse}
+
+\noteidea{Proof of the converse}{Assume greedy returns a maximum-weight base \textbf{for every choice of weights}. To prove the reverse implication of Theorem~\ref{thm:rado-gale-edmonds}, we show that $I$ must satisfy downward closure and extension: if either axiom fails, we can construct weights for which greedy is not optimal.}
+
+\begin{proofsteps}
+\proofstep{If downward closure fails}
+\label{step:greedy-converse-downward-closure}
+There are sets $S\subset T$ with $S\notin I$ but $T\in I$. Assign weights
+\[w(e)=\begin{cases}
+2,&e\in S,\\
+1,&e\in T\setminus S,\\
+0,&e\notin T.
+\end{cases}

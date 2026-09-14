@@ -28,6 +28,9 @@ export class PdfCustomProvider implements vscode.CustomReadonlyEditorProvider {
     webviewEditor.onDidDispose(() => {
       preview.dispose();
       this._previews.delete(preview);
+      if (this._activePreview === preview) {
+        this.setActivePreview(undefined);
+      }
     });
 
     webviewEditor.onDidChangeViewState(() => {
@@ -54,6 +57,15 @@ export class PdfCustomProvider implements vscode.CustomReadonlyEditorProvider {
     return Array.from(this._previews).some(
       (preview) => preview.resourceUri.toString() === resource.toString(),
     );
+  }
+
+  public revealPreview(resource: vscode.Uri): void {
+    for (const preview of this._previews) {
+      if (preview.resourceUri.toString() === resource.toString()) {
+        preview.reveal();
+        return;
+      }
+    }
   }
 
   private setActivePreview(value: PdfPreview | undefined): void {

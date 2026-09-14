@@ -116,7 +116,7 @@ The build still works if these rules are not followed, but the extension will le
 the terminal visible. To enable success-only hiding:
 
 1. Open the output PDF in this extension before starting the task.
-2. Start the task label with the exact prefix `LaTeX: Build`.
+2. Give the task a descriptive label, for example `LaTeX: Build main document`.
 3. Use `"type": "process"`, not `"type": "shell"`.
 4. Invoke `latexmk`, `pdflatex`, `xelatex`, `lualatex`, or `tectonic` directly.
 5. Include exactly one unambiguous `.tex` input argument.
@@ -165,6 +165,14 @@ This produces `pdf/exercises.pdf` and `pdf/exercises.synctex.gz`.
 
 ## How PDF selection maps to LaTeX
 
+The toolbar warns **Recompile the document !** when a mapped source, local style,
+image or other recorded input has changed since the build, including unsaved source
+edits. Keep the `.fls` recorder file for the fullest dependency coverage.
+
+**Alt+click** (**Option+click** on macOS) a diagram or connector to open its enclosing
+drawing environment, even when no text is selectable. Ordinary point locations
+still use a labeled approximate SyncTeX location.
+
 Selecting PDF text shows **Copy source** and **Go to source**. The mapping is entirely
 local and has two stages:
 
@@ -195,8 +203,8 @@ can match and copy the original source:
 ```
 
 The extension never replaces the source with reconstructed LaTeX. If exact matching
-fails, a high-confidence approximate line match may be used. If confidence is too
-low, it safely falls back to the corrected SyncTeX line range.
+fails, navigation can use a clearly labeled approximate location. Copy source
+requires a verified text match and does not copy an approximate range.
 
 SyncTeX input filenames are resolved only to real files inside an open workspace.
 Relative inputs are tried from the PDF directory, every ancestor up to the containing
@@ -213,9 +221,9 @@ project is accepted only when its trailing path has one canonical match.
 - Text created by counters, references, citations, bibliographies, TikZ, external
   tools, or package internals may map to generated files or may have no useful source
   text.
-- Macros declared in the same source file are expanded for matching. Macros imported
-  from classes, packages, or unrelated project files may be recognized only by their
-  command name and can require the SyncTeX fallback.
+- Macros in the source and bounded, literal project-local preamble/package/input
+  dependencies are expanded for matching. Arbitrary TeX execution, dynamic imports
+  and system-package implementation details are not evaluated.
 - Refinement is intentionally bounded around the SyncTeX anchor. It does not search
   the entire workspace, which prevents a common phrase elsewhere from winning.
 - A selection spanning more than one SyncTeX input file uses line-level fallback for

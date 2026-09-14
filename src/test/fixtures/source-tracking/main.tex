@@ -1,0 +1,24 @@
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{tikz}
+\newcounter{step}
+\newcommand{\proofstep}[1]{\par\refstepcounter{step}\textbf{(\roman{step}) #1}\par}
+\newcommand{\noteidea}[2]{\fbox{\parbox{8cm}{\textbf{#1}\par #2}}}
+\newcommand{\swap}[2]{#2 then #1}
+\newcommand{\repeattext}[1]{#1 and #1}
+\begin{document}
+\proofstep{The output has maximum weight}
+\setcounter{step}{6}
+\proofstep{Generated seven}
+\noteidea{Nested box}{\proofstep{Nested heading} Mathematical $x^2+\frac{a}{b}$.}
+\swap{FIRST}{SECOND}
+\repeattext{Repeated office efficient affinity}
+\par
+\begin{tikzpicture}
+\node[draw] at (0,0) {Diagram $x^2$ label};
+\node[draw] at (0,1) {Duplicate};
+\node[draw] at (0,2) {Duplicate};
+\draw (0,0) -- (2,0) node[midway,above] {Edge $w(e)$};
+\end{tikzpicture}
+\end{document}

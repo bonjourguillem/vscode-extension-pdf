@@ -3,17 +3,71 @@
 When a PDF was generated from LaTeX with SyncTeX enabled, selecting text in the PDF
 shows two actions:
 
-- **Copy source** copies the original LaTeX source lines followed by a workspace-relative
+- **Copy source** copies verified original LaTeX source followed by a workspace-relative
   `path:line` reference.
-- **Go to source** opens the corresponding source file and selects the mapped line or
-  line range. If the PDF selection maps to more than one input file, the extension asks
+- **Go to source** opens the corresponding source file in a persistent editor tab,
+  keeps the PDF tab open, and selects the same verified source span used by Copy
+  source. If only an approximate location is available, the popup and VS Code
+  status bar explicitly label it **approximate**. If the PDF selection maps to more than one input file, the extension asks
   which file to open.
+
+After selecting PDF text, press <kbd>Cmd+C</kbd> on macOS or <kbd>Ctrl+C</kbd> on
+Windows and Linux to run **Copy source**. Press <kbd>Cmd+Shift+C</kbd> or
+<kbd>Ctrl+Shift+C</kbd> to copy the rendered PDF text instead, including for PDFs
+without SyncTeX. Both shortcuts work with mouse and keyboard selections. Copying
+inside input fields keeps its usual behavior.
+
+The button, shortcut, and native Copy event share the same source action. Clicking
+the button keeps focus inside the PDF webview while the request is pending. Errors
+wrap inside the viewport; a failed source copy leaves the clipboard unchanged.
 
 The mapping is local. The extension probes the SyncTeX content boxes on every selected
 visual PDF line, uses neighboring probes to reject isolated source-line jumps, then
 uses the selected text to refine the approximate range to an original LaTeX character
 span. It reads only source files inside folders currently open in VS Code. See
 [LaTeX project setup](LATEX_SETUP.md) for the complete new-project checklist.
+
+## Diagrams and non-text content
+
+**Alt+click** (**Option+click** on macOS) a diagram or connector. The extension uses
+that PDF point's SyncTeX location, and opens the complete enclosing `tikzpicture`,
+`picture`, `circuitikz`, `forest`, or `pspicture` environment where found. The result
+is labeled **diagram source**. This does not require a PDF text selection and does
+not authorize copying an unverified text span. Outside a recognized drawing
+environment, point navigation opens a labeled approximate source location.
+
+## Recompilation and outdated PDFs
+
+The toolbar shows **Recompile the document !** when a mapped source or recorded
+saved build input is newer than the PDF. Unsaved editor changes alone do not
+show the warning or build icon. The extension
+uses SyncTeX input records and `.fls` recorder inputs, including local styles and
+images, while excluding generated build outputs. Keep the recorder beside the PDF
+for full coverage. Unavailable dependency metadata is treated as unknown, not as
+proof that a PDF is current. Timestamp preservation by external copying can hide
+changes; this check is evidence of staleness, not a cryptographic build guarantee.
+
+Click the small **Recompile** play icon beside Refresh to run the configured
+VS Code LaTeX task whose output is this PDF. A unique default matching task is
+preferred; otherwise choose among the matching tasks. A running build is not
+started again. The normal successful-build handling restores the existing PDF.
+Compilation uses saved files only; it does not save dirty editors. On first use,
+the extension sets `task.saveBeforeRun` to `never` for this workspace, because VS Code
+otherwise saves editors before running tasks. This also disables automatic saving
+for other tasks in the same workspace. Unsaved changes still invalidate exact
+source-copy verification, since the editor no longer matches the compiled source.
+The task must name its source explicitly (for example `${workspaceFolder}/main.tex`);
+a current-file `${file}` task would target the active PDF, so it is not guessed.
+If no task matches, the extension explains how to configure one.
+
+Copy source is blocked while the PDF is known to be outdated. Navigation remains
+available with an approximate label. Source selection caches are invalidated on
+source edits and PDF reloads, including changes during an asynchronous lookup.
+
+The viewer keeps its rendered page when a compiler temporarily deletes or truncates
+the output. It reloads completed output and restores page, zoom, rotation and scroll.
+Successful recognized VS Code build tasks reveal the existing PDF tab. See
+[build task configuration](latex-build-tasks.md).
 
 ## Requirements
 
@@ -98,8 +152,9 @@ For a one-line mapping, **Copy source** produces:
 prerequisities/first_order_logic_prerequisites.tex:871
 ```
 
-For several mapped lines, the location is written as `path:start-end`. Selections
-that cross LaTeX input files produce one block per file.
+For several mapped lines, the location is written as `path:start-end`. A selection
+spanning input files cannot currently be verified as one source span: use **Go to
+source** to choose a file, or copy the rendered PDF text.
 
 ## Troubleshooting
 
@@ -112,16 +167,68 @@ that cross LaTeX input files produce one block per file.
   contains both the build output and source tree.
 - If the executable is not found, configure `pdf-preview.synctex.executable`.
 
-### The source line is approximate
+### Copy source reports an uncertain match
 
-The extension refines SyncTeX lines by comparing selected PDF text with normalized
-nearby LaTeX. It handles common math commands, formatting, punctuation, and macros
-declared in the same source file. For an exact match, it also includes the minimal
-closing braces required by groups opened inside the matched source span. It does not
-invent math delimiters or include following punctuation and row terminators merely to
-make a fragment standalone. TeX is not fully reversible, however. Generated text,
-imported package macros, bibliographies, references, floats, and selections spanning
-input files can still produce a line-level result.
+Both actions share one resolver and cache the result for the current selection.
+With a verified match, they use exactly the same source span. Navigation can also
+open an approximate SyncTeX location, explicitly labeled in the popup and status
+bar. Copying an approximate location could put unrelated LaTeX on the clipboard,
+so Copy source requires a verified match.
+
+The reverse mapping is not always one-to-one: different macros can render the same
+text, LaTeX generates labels such as list numbers, and SyncTeX may map a whole box
+to a source line. Text matching refines these locations where possible.
+
+**Copy source** writes to the clipboard only when selected text matches a recognized,
+unambiguous source span. Approximate matches, unresolved commands, missing glyphs,
+and differing source fragments that normalize to the same text leave the clipboard
+untouched and show an error. **Go to source** still accepts approximate locations.
+Use Cmd+Shift+C (macOS) or Ctrl+Shift+C to copy the rendered PDF text at any time.
+
+The matcher recognizes paragraph and spacing commands used by heading macros,
+including `\par`, `\addvspace{...}`, and `\nopagebreak[...]`. It accounts for
+ordinary top-level `enumerate` numbers, even when earlier items lie outside the
+matching window, and literal `\item[...]` labels. Styled Arabic `enumitem` labels such as `label=\textbf{\arabic*.}` are also
+recognized. Custom counter changes, nested numbering, and other package-defined
+label formats are not inferred; unsupported labels
+remain uncertain. Selecting just the item text can still match.
+
+Math primes are recognized in math context without changing prose apostrophes.
+Both Unicode set difference and the backslash glyph extracted by PDF.js from
+Computer Modern are supported. A regression fixture covers the complete matroid
+heading and numbered passage from the reported failure, using actual PDF.js text.
+
+The extension compares selected PDF text with normalized nearby LaTeX. Inside a
+math environment, it searches the whole environment (up to 512 lines), including
+rows that SyncTeX attributes to the closing delimiter. Ordered approximate matching
+remains available for navigation.
+
+Recognition includes the unicode-math 0.8r catalog's 2,398 standalone symbols and
+44 combining accents, common LaTeX aliases and named operators, and macros declared
+in the source or bounded project-local preamble/package/input dependencies.
+For supported formatting macros, explicit argument characters retain their source
+positions, so selecting one line of a larger box can copy that argument fragment.
+Generated, duplicated, or reordered output remains indivisible when its selected
+characters cannot be assigned a unique source span.
+
+Computer Modern and Latin Modern composite arrow encodings include `=⇒` extracted
+from `\Longrightarrow`; equivalent glyph renderings are tried on the source side,
+without rewriting unrelated literal PDF text. Six over/under brace and bracket decorations remain
+uncertain because their two-dimensional text order is not verified. The catalog,
+license, provenance, and regeneration instructions are in
+[vendor/unicode-math](../vendor/unicode-math/README.md).
+
+Negation overlays are preserved across Unicode decomposition. Supplementary Unicode
+characters retain correct source offsets. Alternate interpretations handle observed
+Computer Modern/AMS glyphs such as composite arrows, integral glyphs, prefix accents,
+and the J/K extraction of stmaryrd double brackets. Ordinary letters and punctuation
+in selected text are not globally rewritten to math symbols.
+
+For an exact match, the copied span includes the minimal closing braces needed by
+groups opened inside it. It does not invent math delimiters or append unselected
+punctuation and row terminators. A character catalog cannot cover arbitrary macros,
+package-generated content, or every font-specific encoding. Rebuild stale PDFs and
+SyncTeX files; inspect uncertain source using **Go to source**.
 
 Selections of up to 128 visual lines probe every line. Larger selections are sampled
 evenly while retaining their first and last lines.

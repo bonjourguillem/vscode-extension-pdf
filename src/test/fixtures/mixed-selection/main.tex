@@ -1,0 +1,53 @@
+\documentclass[12pt]{article}
+\usepackage[margin=1.5cm]{geometry}
+\usepackage{amsmath,amssymb,xcolor,tikz,hyperref}
+\definecolor{maincolour}{RGB}{0,60,140}
+\newcommand{\notehead}[1]{\par\addvspace{9pt}\noindent\textbf{#1}\par\nopagebreak[4]}
+\newcommand{\noteidea}[2]{%
+    \par\addvspace{7pt}\noindent
+    \begingroup\setlength{\fboxsep}{9pt}%
+    \fcolorbox{maincolour!30}{maincolour!5}{%
+        \parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{%
+            \textcolor{maincolour}{\textbf{#1}}\par\smallskip #2}}%
+    \endgroup\par\addvspace{5pt}}
+
+% Proof steps have local Roman numbers and globally unique hyperlink targets.
+\newcounter{proofsequence}
+\newcounter{proofstep}[proofsequence]
+\renewcommand{\theproofstep}{\roman{proofstep}}
+\renewcommand{\theHproofstep}{\arabic{proofsequence}.\arabic{proofstep}}
+\newenvironment{proofsteps}{\stepcounter{proofsequence}}{\par}
+\makeatletter
+\newcommand{\proofstep}[1]{%
+    \par\addvspace{9pt}\noindent
+    \refstepcounter{proofstep}%
+    \textbf{(\theproofstep) #1}\par\nobreak
+    \@afterheading}
+\makeatother
+
+
+\newtheorem{notethm}{Theorem}[section]
+\begin{document}
+\setcounter{section}{1}
+\setcounter{subsection}{5}
+\begin{notethm}\label{thm:rado-gale-edmonds}Greedy characterizes matroids.\end{notethm}
+\subsection{Greedy optimality implies the matroid axioms}
+\label{sec:matroid-greedy-converse}
+
+\noteidea{Proof of the converse}{Assume greedy returns a maximum-weight base \textbf{for every choice of weights}. To prove the reverse implication of Theorem~\ref{thm:rado-gale-edmonds}, we show that $I$ must satisfy downward closure and extension: if either axiom fails, we can construct weights for which greedy is not optimal.}
+
+\begin{proofsteps}
+\proofstep{If downward closure fails}
+\label{step:greedy-converse-downward-closure}
+There are sets $S\subset T$ with $S\notin I$ but $T\in I$. Assign weights
+\[w(e)=\begin{cases}
+2,&e\in S,\\
+1,&e\in T\setminus S,\\
+0,&e\notin T.
+\end{cases}
+\qquad\vcenter{\hbox{\begin{tikzpicture}
+\node[draw] {Adjacent diagram};
+\end{tikzpicture}}}\]
+Unselected continuation.
+\end{proofsteps}
+\end{document}

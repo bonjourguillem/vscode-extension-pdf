@@ -1,0 +1,4 @@
+{
+  "source": "For these feasible sets to define a matroid, $I$ must satisfy:\n\\begin{enumerate}\n    \\item \\textbf{Downward closure: deleting elements is safe.}\n    \\[Y\\in I,\\ X\\subseteq Y\\quad\\Longrightarrow\\quad X\\in I.\\]\n    \\item \\textbf{Extension: a larger independent set can help a smaller one grow.}\n    \\[X,Y\\in I,\\ |X|<|Y|\\quad\\Longrightarrow\\quad\n      \\exists e\\in Y\\setminus X:\\ X+e\\in I.\\]\n\\end{enumerate}\nHere $X+e=X\\cup\\{e\\}$. Non-emptiness and downward closure imply $\\emptyset\\in I$.",
+  "selected": "For these feasible sets to define a matroid, I must satisfy:\n1. Downward closure: deleting elements is safe.\nY ∈ I, X ⊆ Y =⇒ X ∈ I.\n2. Extension: a larger independent set can help a smaller one grow.\nX, Y ∈ I, |X| < |Y | =⇒ ∃e ∈ Y \\ X : X + e ∈ I.\nHere X + e = X ∪ {e}. Non-emptiness and downward closure imply ∅ ∈ I.\n"
+}

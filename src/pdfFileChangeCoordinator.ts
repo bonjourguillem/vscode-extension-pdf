@@ -1,7 +1,7 @@
 export interface PdfFileChangeCallbacks {
   exists(): Promise<boolean>;
   reload(): void;
-  close(): void;
+  missing(): void;
 }
 
 /**
@@ -9,7 +9,8 @@ export interface PdfFileChangeCallbacks {
  *
  * PDF builders commonly replace their output with a rename, which may arrive
  * as delete/create instead of change. Checking the final path after the event
- * burst avoids closing the preview during that transient replacement.
+ * burst avoids reloading a missing file. Keep the rendered preview alive while
+ * the output is absent: a build may take seconds or minutes before recreating it.
  */
 export class PdfFileChangeCoordinator {
   private timer: NodeJS.Timeout | undefined;
@@ -51,7 +52,7 @@ export class PdfFileChangeCoordinator {
     if (exists) {
       this.callbacks.reload();
     } else {
-      this.callbacks.close();
+      this.callbacks.missing();
     }
   }
 

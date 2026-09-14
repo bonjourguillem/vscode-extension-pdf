@@ -1,7 +1,14 @@
+import { loadCompiledLatexLabels } from './compiledLatexLabels';
+import {
+  resolveCompiledSource,
+  CompiledSourceSelection,
+} from './compiledSourceMap';
 import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { findLatexSourceMatch } from './latexSourceMatcher';
+import { enclosingDiagram } from './sourceStructure';
+import { loadProjectMacroPreamble } from './projectMacroPreamble';
 import {
   loadSynctexIndex,
   querySynctexIndex,
@@ -15,6 +22,31 @@ const FALLBACK_QUERY_CONCURRENCY = 4;
 const CANDIDATE_RANK_COST = 3;
 const FILE_SWITCH_COST = 2;
 const BACKWARD_LINE_COST = 2.5;
+const MAX_TEXT_FALLBACK_FILES = 4;
+const MAX_TEXT_FALLBACK_RANGES_PER_FILE = 3;
+const MAX_TEXT_FALLBACK_ANCHOR_LINES = 128;
+const MAX_TEXT_FALLBACK_LINE_GAP = 32;
+const literalSourceExtensions = new Set([
+  '.code',
+  '.txt',
+  '.py',
+  '.c',
+  '.cpp',
+  '.h',
+  '.hpp',
+  '.java',
+  '.js',
+  '.ts',
+  '.rs',
+  '.go',
+  '.sh',
+  '.sql',
+  '.json',
+  '.yaml',
+  '.yml',
+  '.scala',
+  '.rb',
+]);
 
 export interface PdfSourceProbe {
   page: number;
@@ -23,6 +55,7 @@ export interface PdfSourceProbe {
 }
 
 export interface SourceReference {
+  matchKind: 'exact' | 'tracked' | 'approximate' | 'line' | 'diagram';
   filePath: string;
   displayPath: string;
   startLine: number;
@@ -47,6 +80,12 @@ interface MutableSourceRange {
   filePath: string;
   startLine: number;
   endLine: number;
+}
+
+interface SourceSnapshot {
+  source: string;
+  lines: string[];
+  macroPreamble?: string;
 }
 
 interface SourcePosition {
@@ -159,19 +198,60 @@ function displayPathFor(filePath: string, allowedRoots: string[]): string {
 function readSourceReference(
   range: MutableSourceRange,
   allowedRoots: string[],
+  pdfPath: string,
   selectionText?: string,
+  sourceKind: 'text' | 'position' = 'text',
+  sourceCache = new Map<string, SourceSnapshot>(),
 ): SourceReference {
-  const source = fs.readFileSync(range.filePath, 'utf8');
-  const lines = source.split(/\r?\n/);
+  let snapshot = sourceCache.get(range.filePath);
+  if (!snapshot) {
+    const source = fs.readFileSync(range.filePath, 'utf8');
+    snapshot = { source, lines: source.split(/\r?\n/) };
+    sourceCache.set(range.filePath, snapshot);
+  }
+  const { source, lines } = snapshot;
   const startLine = Math.max(1, Math.min(range.startLine, lines.length));
   const endLine = Math.max(startLine, Math.min(range.endLine, lines.length));
+  const literalSource = literalSourceExtensions.has(
+    path.extname(range.filePath).toLowerCase(),
+  );
+  const diagram =
+    sourceKind === 'position' && !literalSource
+      ? enclosingDiagram(source, startLine)
+      : undefined;
+  if (diagram) {
+    return {
+      matchKind: 'diagram',
+      filePath: range.filePath,
+      displayPath: displayPathFor(range.filePath, allowedRoots),
+      startLine: diagram.startLine,
+      startColumn: 0,
+      endLine: diagram.endLine,
+      endColumn: lines[diagram.endLine - 1].length,
+      excerpt: lines.slice(diagram.startLine - 1, diagram.endLine).join('\n'),
+    };
+  }
   const refined = selectionText
-    ? findLatexSourceMatch(source, selectionText, startLine, endLine)
+    ? findLatexSourceMatch(
+        source,
+        selectionText,
+        startLine,
+        endLine,
+        undefined,
+        (snapshot.macroPreamble ??= loadProjectMacroPreamble(
+          range.filePath,
+          pdfPath,
+          allowedRoots,
+        )),
+        literalSource ? 'literal' : 'latex',
+        loadCompiledLatexLabels(pdfPath, allowedRoots),
+      )
     : undefined;
   if (refined) {
     const start = sourcePositionAt(source, refined.startOffset);
     const end = sourcePositionAt(source, refined.endOffset);
     return {
+      matchKind: refined.exact ? 'exact' : 'approximate',
       filePath: range.filePath,
       displayPath: displayPathFor(range.filePath, allowedRoots),
       startLine: start.line,
@@ -181,14 +261,24 @@ function readSourceReference(
       excerpt: source.slice(refined.startOffset, refined.endOffset),
     };
   }
+  const excerpt = lines.slice(startLine - 1, endLine).join('\n');
+  if (
+    selectionText &&
+    /^\s*\\(?:begin|end)\{[^}]+\}\s*(?:%[^\n]*)?\s*$/u.test(excerpt)
+  ) {
+    throw new Error(
+      'Could not match the selected PDF text to LaTeX source. SyncTeX points only to an environment boundary. Use Cmd+Shift+C (macOS) or Ctrl+Shift+C to copy PDF text.',
+    );
+  }
   return {
+    matchKind: 'line',
     filePath: range.filePath,
     displayPath: displayPathFor(range.filePath, allowedRoots),
     startLine,
     startColumn: 0,
     endLine,
     endColumn: lines[endLine - 1].length,
-    excerpt: lines.slice(startLine - 1, endLine).join('\n'),
+    excerpt,
   };
 }
 
@@ -281,13 +371,81 @@ export function selectConsensusLocations(
   return chosen;
 }
 
+/**
+ * Retry only source neighborhoods actually returned by SyncTeX. Every selected
+ * visual line must support a neighborhood; a file appearing near just one part
+ * of a multi-file selection cannot become an exact match for the whole thing.
+ * If the candidate space exceeds the limit, keep approximate navigation rather
+ * than asserting uniqueness after silently dropping unexamined candidates.
+ */
+function textFallbackRanges(
+  candidateSets: readonly (readonly ResolvedSynctexLocation[])[],
+): MutableSourceRange[] {
+  const populatedSets = candidateSets.filter((set) => set.length > 0);
+  const files = new Map<string, Map<number, Set<number>>>();
+  populatedSets.forEach((candidates, probe) => {
+    for (const candidate of candidates) {
+      let lines = files.get(candidate.filePath);
+      if (!lines) {
+        lines = new Map();
+        files.set(candidate.filePath, lines);
+      }
+      const supportingProbes = lines.get(candidate.line) ?? new Set<number>();
+      supportingProbes.add(probe);
+      lines.set(candidate.line, supportingProbes);
+    }
+  });
+  if (files.size > MAX_TEXT_FALLBACK_FILES) return [];
+
+  const ranges: MutableSourceRange[] = [];
+  for (const [filePath, lines] of files) {
+    const fileRanges: MutableSourceRange[] = [];
+    let current: MutableSourceRange | undefined;
+    let supportingProbes = new Set<number>();
+    const finish = (): void => {
+      if (current && supportingProbes.size === populatedSets.length) {
+        fileRanges.push(current);
+      }
+    };
+    for (const [line, probes] of [...lines].sort(
+      (left, right) => left[0] - right[0],
+    )) {
+      if (
+        !current ||
+        line - current.endLine > MAX_TEXT_FALLBACK_LINE_GAP ||
+        line - current.startLine >= MAX_TEXT_FALLBACK_ANCHOR_LINES
+      ) {
+        finish();
+        current = { filePath, startLine: line, endLine: line };
+        supportingProbes = new Set();
+      }
+      current.endLine = line;
+      for (const probe of probes) supportingProbes.add(probe);
+    }
+    finish();
+    if (fileRanges.length > MAX_TEXT_FALLBACK_RANGES_PER_FILE) return [];
+    ranges.push(...fileRanges);
+  }
+  return ranges;
+}
+
 export async function resolveSourceReferences(
   pdfPath: string,
   probes: PdfSourceProbe[],
   allowedRoots: string[],
   configuredExecutable?: string,
   selectionText?: string,
+  sourceKind: 'text' | 'position' = 'text',
+  compiledSelection?: CompiledSourceSelection,
 ): Promise<SourceReference[]> {
+  if (sourceKind === 'text') {
+    const compiled = resolveCompiledSource(
+      pdfPath,
+      allowedRoots,
+      compiledSelection,
+    );
+    if (compiled) return compiled;
+  }
   const synctexPath = synctexPathForPdf(pdfPath);
   if (!synctexPath) {
     throw new Error(
@@ -393,8 +551,74 @@ export async function resolveSourceReferences(
     );
   }
   const refinementText = ranges.size === 1 ? selectionText : undefined;
-  return Array.from(ranges.values()).map((range) =>
-    readSourceReference(range, realRoots, refinementText),
+  const sourceCache = new Map<string, SourceSnapshot>();
+  let primary: SourceReference[] | undefined;
+  let boundaryError: Error | undefined;
+  try {
+    primary = Array.from(ranges.values()).map((range) =>
+      readSourceReference(
+        range,
+        realRoots,
+        pdfPath,
+        refinementText,
+        sourceKind,
+        sourceCache,
+      ),
+    );
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      !error.message.includes('environment boundary')
+    )
+      throw error;
+    boundaryError = error;
+  }
+  if (
+    sourceKind === 'text' &&
+    selectionText &&
+    !primary?.some((reference) => reference.matchKind === 'exact')
+  ) {
+    const exact = new Map<string, SourceReference>();
+    for (const range of textFallbackRanges(resolvedCandidateSets)) {
+      try {
+        const reference = readSourceReference(
+          range,
+          realRoots,
+          pdfPath,
+          selectionText,
+          sourceKind,
+          sourceCache,
+        );
+        if (reference.matchKind === 'exact') {
+          const key = JSON.stringify([
+            reference.filePath,
+            reference.startLine,
+            reference.startColumn,
+            reference.endLine,
+            reference.endColumn,
+          ]);
+          exact.set(key, reference);
+        }
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message.includes('environment boundary')
+        )
+          continue;
+        // An unreadable/unsupported alternate must not replace the primary
+        // location or make another candidate look uniquely verified.
+        if (primary) return primary;
+        throw (
+          boundaryError ??
+          new Error('Unable to verify the selected source location.')
+        );
+      }
+    }
+    if (exact.size === 1) return [...exact.values()];
+  }
+  if (primary) return primary;
+  throw (
+    boundaryError ?? new Error('Unable to verify the selected source location.')
   );
 }
 

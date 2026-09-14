@@ -1,0 +1,106 @@
+[
+  {
+    "source": "x\\subsetneq y",
+    "selected": "x ⊊ y"
+  },
+  {
+    "source": "x\\nsubseteq y",
+    "selected": "x ⊈ y"
+  },
+  {
+    "source": "x\\supsetneqq y",
+    "selected": "x ⫌ y"
+  },
+  {
+    "source": "x\\nleq y",
+    "selected": "x ≰ y"
+  },
+  {
+    "source": "x\\nparallel y",
+    "selected": "x ∦ y"
+  },
+  {
+    "source": "x\\rightsquigarrow y",
+    "selected": "x ⇝ y"
+  },
+  {
+    "source": "x\\longrightarrow y",
+    "selected": "x −→ y"
+  },
+  {
+    "source": "x\\hookrightarrow y",
+    "selected": "x ,→ y"
+  },
+  {
+    "source": "x\\twoheadrightarrow y",
+    "selected": "x ↠ y"
+  },
+  {
+    "source": "x\\nLeftarrow y",
+    "selected": "x ⇍ y"
+  },
+  {
+    "source": "x\\nLeftrightarrow y",
+    "selected": "x ⇎ y"
+  },
+  {
+    "source": "x+\\aleph+y",
+    "selected": "x + א + y"
+  },
+  {
+    "source": "x+\\beth+y",
+    "selected": "x + ב + y"
+  },
+  {
+    "source": "x+\\hbar+y",
+    "selected": "x + ℏ + y"
+  },
+  {
+    "source": "x+\\ell+y",
+    "selected": "x + ℓ + y"
+  },
+  {
+    "source": "x+\\wp+y",
+    "selected": "x + ℘ + y"
+  },
+  {
+    "source": "x\\in\\varnothing",
+    "selected": "x ∈ ∅"
+  },
+  {
+    "source": "\\nexists x\\in A",
+    "selected": "∄x ∈ A"
+  },
+  {
+    "source": "\\iint x+y",
+    "selected": "Z Zx + y"
+  },
+  {
+    "source": "\\oint x+y",
+    "selected": "Ix + y"
+  },
+  {
+    "source": "\\hat{x}+y",
+    "selected": "ˆx + y"
+  },
+  {
+    "source": "\\bar{x}+y",
+    "selected": " ̄x + y"
+  },
+  {
+    "source": "\\vec{x}+y",
+    "selected": "⃗x + y"
+  },
+  {
+    "source": "\\mathbb{N}\\subseteq\\mathbb{R}",
+    "selected": "N ⊆ R"
+  },
+  {
+    "source": "\\sin x+\\cos y",
+    "selected": "sin x + cos y"
+  },
+  {
+    "source": "x\\not\\models y",
+    "selected": "x ̸ |= y"
+  }
+]

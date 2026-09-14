@@ -1,0 +1,479 @@
+/* Browser regression checks using the shipped PDF.js viewer and extension HTML.
+ * npm install --no-save playwright; then node scripts/test-webview.cjs
+ * PLAYWRIGHT_MODULE_PATH / BROWSER_EXECUTABLE may select existing installations.
+ */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const { AsyncLocalStorage } = require('node:async_hooks');
+const { execFileSync } = require('node:child_process');
+const { createRequire } = require('node:module');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
+
+const root = path.resolve(__dirname, '..');
+const backend = path.join(root, 'out/src/pdfPreview.js');
+const defaults = {
+  'default.cursor': 'select',
+  'default.scale': '1.0',
+  'default.sidebar': false,
+  'default.scrollMode': 'vertical',
+  'default.spreadMode': 'none',
+};
+const uri = (value) => ({ path: value, fsPath: value, toString: () => value });
+const sourceRequests = new AsyncLocalStorage();
+const vscode = {
+  Uri: { file: uri },
+  workspace: { getConfiguration: () => ({ get: (key, fallback) => defaults[key] ?? fallback }) },
+  env: { clipboard: { writeText: async (value) => { sourceRequests.getStore().clipboardText = value; } } },
+  window: { setStatusBarMessage() {} },
+};
+const exported = {};
+const backendRequire = createRequire(backend);
+vm.runInNewContext(fs.readFileSync(backend, 'utf8'), {
+  exports: exported,
+  Error,
+  require: (name) => name === 'vscode' ? vscode :
+    name === './latexBuild' ? {} :
+    name === './disposable' ? { Disposable: class {} } : backendRequire(name),
+});
+
+function fixturePdf(pageCount, revision) {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Count ${pageCount} /Kids [${Array.from({ length: pageCount }, (_, i) => `${4 + i * 2} 0 R`).join(' ')}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  for (let i = 0; i < pageCount; i++) {
+    const stream = `BT /F1 16 Tf 50 700 Td (Selected source text. Page ${i + 1}. Revision ${revision}.) Tj ET 200 520 m 300 520 l 300 570 l S`;
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 ${i % 2 ? 900 : 800}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+    objects.push(`<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`);
+  }
+  let output = '%PDF-1.4\n';
+  const offsets = [0];
+  for (let i = 0; i < objects.length; i++) {
+    offsets.push(Buffer.byteLength(output));
+    output += `${i + 1} 0 obj\n${objects[i]}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(output);
+  output += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets.slice(1)) output += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  output += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /ID [<${String(revision).padStart(32, '0')}> <${String(revision).padStart(32, '0')}>] >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(output);
+}
+
+(async () => {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pdf-webview-source-'));
+  const fixtureSource = path.join(fixtureRoot, 'fixture.tex');
+  const sourceText = String.raw`\textbf{Selected source text. Page 1. Revision 1.}
+
+\begin{tikzpicture}
+\draw (0,0) -- (1,0) -- (1,1);
+\end{tikzpicture}`;
+  fs.writeFileSync(fixtureSource, sourceText);
+  fs.writeFileSync(path.join(fixtureRoot, 'fixture.pdf'), fixturePdf(5, 1));
+  const unit = value => Math.round(value * 65781.76);
+  fs.writeFileSync(path.join(fixtureRoot, 'fixture.synctex'), [
+    `Input:1:${fixtureSource}`,
+    '{1',
+    `[1,1:0,0:${unit(600)},${unit(16)},0`,
+    `h1,1:${unit(50)},${unit(100)}:${unit(450)}`,
+    ']',
+    `[1,5:0,0:${unit(600)},${unit(50)},0`,
+    `h1,5:${unit(200)},${unit(280)}:${unit(100)}`,
+    ']',
+    '}1',
+  ].join('\n'));
+  vscode.workspace.workspaceFolders = [{ uri: uri(fixtureRoot) }];
+  // Use the production backend, SyncTeX parser, source matcher, and formatting.
+  // Only the VS Code host transport, editor UI, and native clipboard are adapted.
+  const preview = Object.assign(Object.create(exported.PdfPreview.prototype), {
+    resource: uri(path.join(fixtureRoot, 'fixture.pdf')),
+    _sourceSelections: new Map(),
+    _sourceGeneration: 0,
+    isPdfSourceProbe: value => value && Number.isFinite(value.page) && value.page >= 1 && Number.isFinite(value.x) && Number.isFinite(value.y),
+    webviewEditor: { webview: { postMessage: message => sourceRequests.getStore().messages.push(message) } },
+    openSourceReference: async reference => { sourceRequests.getStore().openedSource = reference; },
+  });
+  let externalPdf;
+  let revision = 1;
+  let pageCount = 5;
+  let unavailable = false;
+  let origin;
+  const server = http.createServer((request, response) => {
+    const pathname = new URL(request.url, 'http://localhost').pathname;
+    response.setHeader('Cache-Control', 'no-store');
+    if (pathname === '/source-action' && request.method === 'POST') {
+      let body = '';
+      request.on('data', chunk => { body += chunk; });
+      request.on('end', () => {
+        const result = { messages: [] };
+        sourceRequests.run(result, async () => {
+          try {
+            await preview.handleLatexSourceAction(JSON.parse(body));
+            response.setHeader('Content-Type', 'application/json');
+            response.end(JSON.stringify(result));
+          } catch (error) {
+            response.writeHead(500).end(String(error));
+          }
+        });
+      });
+    } else if (pathname === '/') {
+      const html = exported.PdfPreview.prototype.getWebviewContents.call({
+        extensionRoot: uri(root),
+        resource: uri('/fixture.pdf'),
+        webviewEditor: { webview: {
+          cspSource: origin,
+          asWebviewUri: (value) => uri(origin + (value.path.startsWith(root) ? value.path.slice(root.length) : value.path)),
+        } },
+      });
+      response.setHeader('Content-Type', 'text/html');
+      response.end(html);
+    } else if (pathname === '/fixture.pdf') {
+      if (unavailable) {
+        response.writeHead(503).end('PDF is being rebuilt'); return;
+      }
+      response.setHeader('Content-Type', 'application/pdf');
+      response.end(externalPdf || fixturePdf(pageCount, revision));
+    } else if (pathname.startsWith('/lib/')) {
+      const filename = path.resolve(root, '.' + pathname);
+      if (!filename.startsWith(root + path.sep) || !fs.existsSync(filename)) {
+        response.writeHead(404).end(); return;
+      }
+      const type = { '.js': 'application/javascript', '.mjs': 'application/javascript', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml' }[path.extname(filename)];
+      if (type) response.setHeader('Content-Type', type);
+      fs.createReadStream(filename).pipe(response);
+    } else response.writeHead(404).end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${server.address().port}`;
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true, executablePath: process.env.BROWSER_EXECUTABLE || undefined });
+    const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
+      window.sentMessages = [];
+      window.receivedMessages = [];
+      window.acquireVsCodeApi = () => ({
+        getState: () => JSON.parse(sessionStorage.getItem('webview-state') || 'null'),
+        setState: value => sessionStorage.setItem('webview-state', JSON.stringify(value)),
+        postMessage: message => {
+          window.sentMessages.push(message);
+          if (message.type !== 'latex-source-action') return;
+          fetch('/source-action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(message) })
+            .then(response => response.json())
+            .then(async result => {
+              if (Object.hasOwn(result, 'clipboardText')) await navigator.clipboard.writeText(result.clipboardText);
+              if (result.openedSource) window.openedSource = result.openedSource;
+              for (const response of result.messages) {
+                window.receivedMessages.push(response);
+                window.postMessage(response);
+              }
+            }).catch(error => { throw error; });
+        },
+      });
+    });
+    await page.goto(origin);
+    await page.waitForFunction(() => window.PDFViewerApplication?.pdfDocument && PDFViewerApplication.isInitialViewSet);
+    await page.waitForFunction(() => [...document.querySelectorAll('.page[data-page-number="1"] .textLayer span:not(.markedContent)')]
+      .some(span => span.textContent.includes('Selected source text')));
+    await page.evaluate(() => {
+      const text = [...document.querySelectorAll('.page[data-page-number="1"] .textLayer span:not(.markedContent)')]
+        .find(span => span.textContent.includes('Selected source text'));
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+      text.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    await page.getByRole('button', { name: 'Copy source', exact: true }).click();
+    await page.waitForFunction(() => receivedMessages.some(message => message.ok));
+    const expectedSourceCopy = sourceText.split('\n')[0] + '\nfixture.tex:1';
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expectedSourceCopy);
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Copy source');
+    console.log('PASS actual Copy source button resolves through backend and copies LaTeX plus source path');
+
+    const completedCopies = await page.evaluate(() => receivedMessages.length);
+    await page.keyboard.press('Meta+c');
+    await page.waitForFunction(count => receivedMessages.length === count + 1, completedCopies);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expectedSourceCopy);
+    await page.getByRole('button', { name: 'Copy source', exact: true }).click();
+    await page.waitForFunction(count => receivedMessages.length === count + 2, completedCopies);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expectedSourceCopy);
+    console.log('PASS Cmd+C and repeated Copy source button clicks return the identical verified excerpt');
+
+    const copied = await page.evaluate(() => sentMessages.filter(message => message.action === 'copy').length);
+    await page.evaluate(() => document.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true })));
+    await page.waitForFunction((count) => receivedMessages.filter(message => message.ok).length === count + 1, copied);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expectedSourceCopy);
+    console.log('PASS native Copy event uses the same source-copy action');
+
+    fs.writeFileSync(fixtureSource, 'Completely unrelated source content.');
+    preview.invalidateSourceSelections();
+    const beforeFailure = await page.evaluate(() => receivedMessages.length);
+    await page.getByRole('button', { name: 'Copy source', exact: true }).click();
+    await page.waitForFunction(count => receivedMessages.length === count + 1, beforeFailure);
+    assert.equal(await page.evaluate(() => receivedMessages.at(-1).ok), false);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expectedSourceCopy);
+    await page.keyboard.press('Meta+Shift+c');
+    await page.waitForFunction(count => receivedMessages.length === count + 2, beforeFailure);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Selected source text. Page 1. Revision 1.');
+    fs.writeFileSync(fixtureSource, sourceText);
+    preview.invalidateSourceSelections();
+    console.log('PASS unverified source copy preserves clipboard; explicit PDF-text copy still works');
+
+    await page.evaluate(() => {
+      const request = sentMessages.filter(message => message.action === 'copy').at(-1);
+      window.postMessage({ type: 'latex-source-action-result', requestId: request.requestId, ok: false, message: 'The selected text could not be verified. '.repeat(15) });
+    });
+    await page.waitForTimeout(50);
+    const popupBounds = await page.locator('#latexSourceActions').boundingBox();
+    assert.ok(popupBounds.x >= 0 && popupBounds.x + popupBounds.width <= 1200);
+    assert.ok(popupBounds.y >= 0 && popupBounds.y + popupBounds.height <= 900);
+    const statusBounds = await page.locator('.latexSourceActionsStatus').boundingBox();
+    const buttonBounds = await page.getByRole('button', { name: 'Copy source', exact: true }).boundingBox();
+    assert.ok(statusBounds.y >= buttonBounds.y + buttonBounds.height);
+    assert.ok(statusBounds.width > popupBounds.width * 0.9);
+    await page.screenshot({ path: path.join(os.tmpdir(), 'pdf-source-popup-fixed.png') });
+    console.log('PASS long source-action errors use a full-width row below the buttons');
+
+    await page.evaluate(() => window.postMessage({ type: 'pdf-freshness', stale: true, canRecompile: true, message: 'Recompile the document !', detail: 'A saved source file is newer than the PDF.' }));
+    await page.locator('#pdfFreshnessStatus').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#pdfFreshnessStatus').textContent(), 'Recompile the document !');
+    await page.evaluate(() => window.postMessage({ type: 'pdf-freshness', stale: false }));
+    await page.locator('#pdfFreshnessStatus').waitFor({ state: 'hidden' });
+    console.log('PASS source freshness warning appears and clears in actual toolbar');
+    assert.equal(await page.locator('#recompile').isVisible(), false);
+    await page.evaluate(() => window.postMessage({ type: 'pdf-freshness', stale: false, canRecompile: false, message: '', detail: 'Unsaved edits only.' }));
+    assert.equal(await page.locator('#recompile').isVisible(), false);
+    await page.evaluate(() => window.postMessage({ type: 'pdf-freshness', stale: true, canRecompile: true, message: 'Recompile the document !' }));
+    await page.waitForFunction(() => !document.getElementById('recompile').hidden);
+    const iconBounds = await page.locator('#recompile').boundingBox();
+    assert.ok(iconBounds.width <= 32 && iconBounds.height <= 32, JSON.stringify(iconBounds));
+    assert.equal(await page.locator('#recompile span').isVisible(), false);
+    await page.locator('#toolbarViewerRight').screenshot({ path: '/tmp/pdf-build-icon-toolbar.png' });
+    await page.locator('#recompile').click();
+    assert.equal(await page.evaluate(() => window.sentMessages.at(-1).type), 'recompile');
+    assert.equal(await page.locator('#recompile').isDisabled(), true);
+    await page.evaluate(() => window.postMessage({ type: 'recompile-state', pending: true }));
+    await page.waitForFunction(() => document.getElementById('recompile').getAttribute('aria-busy') === 'true');
+    await page.evaluate(() => window.postMessage({ type: 'recompile-state', pending: false }));
+    await page.waitForFunction(() => !document.getElementById('recompile').disabled);
+    assert.equal(await page.locator('#recompile').getAttribute('title'), 'Recompile saved sources');
+    await page.evaluate(() => window.postMessage({ type: 'pdf-freshness', stale: false, canRecompile: false }));
+    await page.waitForFunction(() => document.getElementById('recompile').hidden);
+    console.log('PASS Recompile button requests a build and recovers after the host responds');
+
+
+    await page.locator('.page[data-page-number="1"] .textLayer').click({ position: { x: 300, y: 350 }, modifiers: ['Alt'] });
+    await page.waitForFunction(() => sentMessages.some(message => message.action === 'go-to-source' && !message.selectionText));
+    await page.waitForFunction(() => window.openedSource);
+    const probe = await page.evaluate(() => sentMessages.find(message => message.action === 'go-to-source' && !message.selectionText).probes[0]);
+    assert.equal(probe.page, 1);
+    assert.ok(probe.x > 0 && probe.y > 0);
+    assert.equal(await page.evaluate(() => openedSource.matchKind), 'diagram');
+    assert.equal(await page.evaluate(() => openedSource.excerpt), sourceText.split('\n').slice(2).join('\n'));
+    console.log('PASS Alt+click resolves the complete diagram through production SyncTeX backend');
+
+    await page.evaluate(() => {
+      const viewer = PDFViewerApplication.pdfViewer;
+      viewer.currentScaleValue = '125';
+      viewer.currentPageNumber = 4;
+      viewer.container.scrollTop += 120;
+      viewer.update();
+    });
+    await page.waitForTimeout(200);
+    const capture = () => page.evaluate(() => {
+      const viewer = PDFViewerApplication.pdfViewer;
+      const element = viewer.getPageView(viewer.currentPageNumber - 1).div;
+      return { page: viewer.currentPageNumber, scale: viewer.currentScaleValue, y: (viewer.container.scrollTop - element.offsetTop) / element.clientHeight };
+    });
+    const before = await capture();
+    revision++;
+    await page.evaluate(() => window.postMessage({ type: 'reload' }));
+    await page.waitForFunction((value) => PDFViewerApplication.pdfDocument?.fingerprints[0] === String(value).padStart(32, '0'), revision);
+    await page.waitForTimeout(700);
+    const after = await capture();
+    assert.equal(after.page, before.page);
+    assert.equal(after.scale, before.scale);
+    assert.ok(Math.abs(after.y - before.y) < 0.005, JSON.stringify({ before, after }));
+    console.log('PASS changed-fingerprint, mixed-page-size PDF reload preserves page/zoom/scroll');
+
+    await page.reload();
+    await page.waitForFunction(() => window.PDFViewerApplication?.pdfDocument && PDFViewerApplication.isInitialViewSet);
+    await page.waitForTimeout(700);
+    const recreated = await capture();
+    assert.equal(recreated.page, before.page);
+    assert.equal(recreated.scale, before.scale);
+    assert.ok(Math.abs(recreated.y - before.y) < 0.005, JSON.stringify({ before, recreated }));
+    console.log('PASS webview recreation restores persisted page/zoom/scroll');
+
+    unavailable = true;
+    await page.evaluate(() => window.postMessage({ type: 'reload' }));
+    await page.waitForFunction(() => !PDFViewerApplication.pdfDocument && !document.getElementById('refresh').disabled);
+    unavailable = false;
+    revision++;
+    await page.evaluate(() => window.postMessage({ type: 'reload' }));
+    await page.waitForFunction((value) => PDFViewerApplication.pdfDocument?.fingerprints[0] === String(value).padStart(32, '0'), revision);
+    await page.waitForTimeout(700);
+    const recovered = await capture();
+    assert.equal(recovered.page, before.page);
+    assert.equal(recovered.scale, before.scale);
+    assert.ok(Math.abs(recovered.y - before.y) < 0.005, JSON.stringify({ before, recovered }));
+    console.log('PASS transient failed reload retains the last valid reading position for recovery');
+
+    pageCount = 2;
+    revision++;
+    await page.evaluate(() => window.postMessage({ type: 'reload' }));
+    await page.waitForFunction((value) => PDFViewerApplication.pdfDocument?.fingerprints[0] === String(value).padStart(32, '0'), revision);
+    await page.waitForTimeout(700);
+    assert.equal((await capture()).page, 2);
+    console.log('PASS shorter rebuilt PDF clamps the restored page to the last page');
+
+    const animationSource = String.raw`\documentclass{article}
+\usepackage[paperwidth=7cm,paperheight=4cm,margin=5mm]{geometry}
+\usepackage{animate}
+\usepackage{tikz}
+\pagestyle{empty}
+\begin{document}
+\begin{animateinline}[autoplay,loop]{8}
+  \multiframe{8}{rFrame=0+1}{
+    \begin{tikzpicture}
+      \useasboundingbox (0,0) rectangle (5.5,2.5);
+      \draw (0,0) rectangle (5.5,2.5);
+      \fill ({0.5+0.64*\rFrame},1.25) circle (3mm);
+    \end{tikzpicture}
+  }
+\end{animateinline}
+\end{document}
+`;
+    const animationTex = path.join(fixtureRoot, 'animation.tex');
+    fs.writeFileSync(animationTex, animationSource);
+    execFileSync('pdflatex', ['-interaction=nonstopmode', '-halt-on-error', animationTex], {
+      cwd: fixtureRoot,
+      stdio: 'pipe',
+    });
+    execFileSync('pdflatex', ['-interaction=nonstopmode', '-halt-on-error', animationTex], {
+      cwd: fixtureRoot,
+      stdio: 'pipe',
+    });
+    externalPdf = fs.readFileSync(path.join(fixtureRoot, 'animation.pdf'));
+    await page.evaluate(() => sessionStorage.removeItem('webview-state'));
+    await page.goto(origin);
+    await page.waitForFunction(() => window.PDFViewerApplication?.pdfDocument && PDFViewerApplication.isInitialViewSet);
+    await page.locator('.page[data-page-number="1"] .annotationLayer section').first().waitFor();
+    const animationFrames = new Set();
+    for (let frame = 0; frame < 12; frame++) {
+      animationFrames.add(await page.evaluate(() => [...document.querySelectorAll('.page[data-page-number="1"] .annotationLayer section')]
+        .filter(section => getComputedStyle(section).visibility !== 'hidden')
+        .map(section => section.dataset.annotationId)
+        .sort()
+        .join(',')));
+      await page.waitForTimeout(90);
+    }
+    assert.ok(animationFrames.size > 1, 'The animate PDF remained on one rendered frame');
+    console.log('PASS LaTeX animate PDF changes rendered frames during autoplay');
+
+    if (process.env.TRACKING_FIXTURE_PDF) {
+      const trackedPdf = process.env.TRACKING_FIXTURE_PDF;
+      const sourceMap = JSON.parse(fs.readFileSync(trackedPdf.replace(/\.pdf$/, '.pdfsource.json'), 'utf8'));
+      externalPdf = fs.readFileSync(trackedPdf);
+      preview.resource = uri(trackedPdf);
+      preview.invalidateSourceSelections();
+      vscode.workspace.workspaceFolders = [{ uri: uri(sourceMap.root) }];
+      await page.goto(origin);
+      await page.waitForFunction(() => window.PDFViewerApplication?.pdfDocument && PDFViewerApplication.isInitialViewSet);
+      await page.locator('.markedContent[id] span').first().waitFor();
+      const selectText = async (text, last = false) => page.evaluate(({text,last}) => {
+        const layer = document.querySelector('.page[data-page-number="1"] .textLayer');
+        const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+        const nodes=[]; let combined='';
+        while(walker.nextNode()){nodes.push({node:walker.currentNode,start:combined.length});combined+=walker.currentNode.textContent;}
+        const at=last?combined.lastIndexOf(text):combined.indexOf(text);
+        if(at<0) throw new Error('Cannot find '+text+' in '+combined);
+        const first=nodes.find(n=>n.start+n.node.textContent.length>at);
+        const final=nodes.find(n=>n.start+n.node.textContent.length>=at+text.length);
+        const range=document.createRange();range.setStart(first.node,at-first.start);range.setEnd(final.node,at+text.length-final.start);
+        window.getSelection().removeAllRanges();window.getSelection().addRange(range);
+        first.node.parentElement.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+      },{text,last});
+      for (const [selection, expected, last] of [
+        ['(vii)', '\\proofstep{Generated seven}', false],
+        ['SECOND', 'SECOND', false],
+        ['Diagram', 'Diagram $x^2$ label', false],
+        ['Duplicate', 'Duplicate', true],
+      ]) {
+        await selectText(selection,last);
+        const count=await page.evaluate(()=>receivedMessages.length);
+        await page.getByRole('button',{name:'Copy source',exact:true}).click();
+        await page.waitForFunction(count=>receivedMessages.length>count,count);
+        assert.ok((await page.evaluate(()=>receivedMessages.at(-1))).ok);
+        const clipboard=await page.evaluate(()=>navigator.clipboard.readText());
+        assert.ok(clipboard.startsWith(expected+'\n'), clipboard);
+        assert.ok((await page.evaluate(()=>sentMessages.filter(m=>m.action==='copy').at(-1))).compiledSelection.complete);
+      }
+      await page.screenshot({path:path.join(os.tmpdir(),'pdf-compiled-source-copy.png')});
+      console.log('PASS compiled generated numbering, reordered arguments, and diagram labels through actual viewer and clipboard');
+    }
+    if (process.env.MIXED_SELECTION_PDFS) {
+      const mixedRoot = process.env.MIXED_SELECTION_ROOT;
+      const expected = fs.readFileSync(process.env.MIXED_SELECTION_EXPECTED || path.join(root, 'src/test/fixtures/mixed-selection/expected.tex'), 'utf8');
+      const pageNumber = Number(process.env.MIXED_SELECTION_PAGE || 1);
+      for (const pdf of JSON.parse(process.env.MIXED_SELECTION_PDFS)) {
+        externalPdf = fs.readFileSync(pdf);
+        preview.resource = uri(pdf);
+        preview.invalidateSourceSelections();
+        vscode.workspace.workspaceFolders = [{ uri: uri(mixedRoot) }];
+        await page.goto(origin);
+        await page.waitForFunction(() => window.PDFViewerApplication?.pdfDocument && PDFViewerApplication.isInitialViewSet);
+        await page.waitForTimeout(700);
+        await page.evaluate(n => PDFViewerApplication.pdfViewer.scrollPageIntoView({pageNumber:n}), pageNumber);
+        await page.locator(`.page[data-page-number="${pageNumber}"] .textLayer span`).first().waitFor({state: 'attached'});
+        await page.waitForFunction(n => document.querySelector(`.page[data-page-number="${n}"] .textLayer`)?.textContent.includes('Greedy optimality implies'), pageNumber);
+        const selection = await page.evaluate(n => {
+          const layer = document.querySelector(`.page[data-page-number="${n}"] .textLayer`);
+          const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+          const nodes = []; let combined = '';
+          while (walker.nextNode()) { nodes.push({node: walker.currentNode, start: combined.length}); combined += walker.currentNode.textContent; }
+          const at = combined.indexOf('1.6');
+          const lastRow = combined.indexOf('0,', at);
+          const until = combined.indexOf('T.', lastRow) + 2;
+          if (at < 0 || lastRow < 0 || until < lastRow) throw new Error('Missing mixed selection in '+combined);
+          const first = nodes.find(x => x.start+x.node.length > at);
+          const last = nodes.find(x => x.start+x.node.length >= until);
+          const range = document.createRange();
+          range.setStart(first.node, at-first.start); range.setEnd(last.node, until-last.start);
+          window.getSelection().removeAllRanges(); window.getSelection().addRange(range);
+          first.node.parentElement.dispatchEvent(new MouseEvent('mouseup', {bubbles:true}));
+          return window.getSelection().toString();
+        }, pageNumber);
+        const before = await page.evaluate(() => receivedMessages.length);
+        await page.getByRole('button', {name:'Copy source', exact:true}).click();
+        await page.waitForFunction(count => receivedMessages.length > count, before);
+        const result = await page.evaluate(() => receivedMessages.at(-1));
+        assert.ok(result.ok, JSON.stringify({pdf, selection, result}));
+        const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+        assert.ok(clipboard.startsWith(expected+'\n'), clipboard);
+        assert.ok(!clipboard.includes('Adjacent diagram'), clipboard);
+        const request = await page.evaluate(() => sentMessages.filter(m => m.action === 'copy').at(-1));
+        assert.equal(request.compiledSelection.complete, false);
+        await page.getByRole('button', {name:'Go to source', exact:true}).click();
+        await page.waitForFunction(() => window.openedSource);
+        assert.equal((await page.evaluate(() => openedSource)).excerpt, expected);
+        await page.screenshot({path:path.join(os.tmpdir(), `pdf-mixed-selection-${path.basename(pdf)}.png`)});
+        console.log('PASS full mixed selection Copy source and Go to source: '+pdf);
+      }
+    }
+    assert.deepEqual(errors, []);
+    console.log('All browser checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

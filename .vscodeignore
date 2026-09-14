@@ -9,3 +9,9 @@ src/**
 eslint.config.mjs
 tsconfig.json
 vsc-extension-quickstart.md
+
+scripts/**
+!scripts/source-tracking/**
+reports/**
+corpus.local.json
+test-data/**

@@ -19,11 +19,28 @@ body {
   mask-image: url(web/images/toolbarButton-refresh.svg);
 }
 
+/* The local viewer keeps document editing, printing, and export out of its
+   compact toolbar while retaining the elements expected by PDF.js. */
+#editorModeButtons,
+#printButton,
+#downloadButton,
+#secondaryOpenFile,
+#secondaryPrint,
+#secondaryDownload,
+#presentationMode,
+#viewBookmark,
+#imageAltTextSettings,
+#imageAltTextSettingsSeparator {
+  display: none !important;
+}
+
 #latexSourceActions {
   position: fixed;
   z-index: 10000;
   display: none;
   align-items: center;
+  flex-wrap: wrap;
+  box-sizing: border-box;
   gap: 4px;
   max-width: min(520px, calc(100vw - 16px));
   padding: 4px;
@@ -41,6 +58,7 @@ body {
 }
 
 #latexSourceActions button {
+  flex: 0 0 auto;
   padding: 3px 7px;
   border: 1px solid rgba(127, 127, 127, 0.55);
   border-radius: 3px;
@@ -50,25 +68,54 @@ body {
   cursor: pointer;
 }
 
-#latexSourceActions button:hover:not(:disabled) {
+#latexSourceActions button:hover:not([aria-disabled="true"]) {
   background: rgba(127, 127, 127, 0.18);
 }
 
-#latexSourceActions button:disabled {
+#latexSourceActions button[aria-disabled="true"] {
   cursor: default;
   opacity: 0.55;
 }
 
 .latexSourceActionsStatus {
-  overflow: hidden;
-  max-width: 280px;
+  overflow: auto;
+  min-width: 0;
+  flex: 1 0 100%;
+  max-width: 100%;
+  max-height: 60vh;
   padding: 0 3px;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.latexSourceActionsStatus:empty {
+  display: none;
+}
+
+#latexSourceActions button[hidden] {
+  display: none;
 }
 
 .latexSourceActionsStatus.error {
   color: #d9534f;
+}
+
+#pdfFreshnessStatus {
+  display: inline-block;
+  max-width: min(235px, 25vw);
+  margin: 1px 5px;
+  overflow: hidden;
+  color: var(--vscode-editorWarning-foreground, #b77900);
+  font: 11px/18px system-ui, sans-serif;
+  text-overflow: ellipsis;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+#pdfFreshnessStatus[hidden] {
+  display: none;
 }
 
 /* Keep the document controls compact so the PDF gets more vertical space. */
@@ -162,4 +209,12 @@ body {
   padding: 2px 3px;
   font-size: 11px;
   line-height: 14px;
+}
+
+#recompile[hidden] {
+  display: none;
+}
+#recompile::before {
+  -webkit-mask-image: url(web/images/toolbarButton-build.svg);
+  mask-image: url(web/images/toolbarButton-build.svg);
 }

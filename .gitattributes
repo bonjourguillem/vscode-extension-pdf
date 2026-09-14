@@ -1,0 +1,6 @@
+# Preserve upstream-generated and third-party source files byte-for-byte.
+lib/build/*.mjs -whitespace
+lib/web/viewer.mjs -whitespace
+lib/web/images/*.svg -whitespace
+lib/web/locale/**/*.ftl -whitespace
+vendor/unicode-math/** -whitespace
