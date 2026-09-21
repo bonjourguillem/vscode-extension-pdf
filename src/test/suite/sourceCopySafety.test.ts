@@ -142,12 +142,18 @@ suite('Source clipboard confidence guard', () => {
   });
 
   for (const matchKind of ['approximate', 'line'] as const) {
-    test(`leaves the clipboard untouched for ${matchKind} matches`, async () => {
+    test(`copies ${matchKind} matches with a concise warning`, async () => {
       const h = harness([reference(matchKind)]);
       await h.run('copy');
-      assert.strictEqual(h.clipboard(), 'keep my existing clipboard');
-      assert.strictEqual(h.results[0].ok, false);
-      assert.match(h.results[0].text, /clipboard was not changed/u);
+      assert.strictEqual(
+        h.clipboard(),
+        String.raw`x\subseteq y` + '\nlogic.tex:1',
+      );
+      assert.strictEqual(h.results[0].ok, true);
+      assert.strictEqual(
+        h.results[0].text,
+        'Copied approximate source: logic.tex:1. Check before using.',
+      );
     });
     test(`still navigates to ${matchKind} matches`, async () => {
       const h = harness([reference(matchKind)]);
@@ -170,11 +176,15 @@ suite('Source clipboard confidence guard', () => {
     assert.deepStrictEqual(h.statusMessages, []);
   });
 
-  test('rejects the whole copy when any source block is unverified', async () => {
+  test('copies mixed-confidence source blocks with a warning', async () => {
     const h = harness([reference('exact'), reference('line')]);
     await h.run('copy');
-    assert.strictEqual(h.clipboard(), 'keep my existing clipboard');
-    assert.strictEqual(h.results[0].ok, false);
+    assert.strictEqual(
+      h.clipboard(),
+      formatSourceReferences([reference('exact'), reference('line')]),
+    );
+    assert.strictEqual(h.results[0].ok, true);
+    assert.match(h.results[0].text, /Copied approximate source/u);
   });
 
   test('rejects empty references and over-limit source selections', async () => {

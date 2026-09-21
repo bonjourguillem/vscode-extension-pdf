@@ -45,6 +45,13 @@ visible annotation frame advances during autoplay. See the
 [PDF.js and LaTeX `animate` maintainer note](pdfjs-animate-support.md) for the
 runtime architecture and upgrade constraints.
 
+The browser suite also compiles `src/test/fixtures/short-math-selection.tex` with
+LuaLaTeX and selects each of four individual ψ symbols in ket, bra, and inner-product
+expressions. It checks the clipboard contains only `\psi` plus its source reference
+and that navigation selects the correct source columns. To repeat this against a
+course PDF containing the same equation, set `SHORT_SELECTION_PDF`,
+`SHORT_SELECTION_ROOT`, `SHORT_SELECTION_PAGE`, and `SHORT_SELECTION_SOURCE`.
+
 An additional native Electron/VS Code smoke test exercises the actual clipboard
 transport and the reported Explorer-file-copy focus sequence:
 

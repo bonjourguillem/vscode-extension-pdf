@@ -131,12 +131,29 @@ export function inferLatexOutputPdf(
   task: vscode.Task,
   sourceFile?: vscode.Uri,
 ): vscode.Uri | undefined {
+  const workspaceFolder = getTaskWorkspaceFolder(task);
+  const outputs = vscode.workspace
+    .getConfiguration('pdf-preview', workspaceFolder?.uri)
+    .get<Record<string, string>>('taskOutputs', {});
+  if (Object.prototype.hasOwnProperty.call(outputs, task.name)) {
+    const output = outputs[task.name];
+    const pdfPath =
+      typeof output === 'string'
+        ? resolvePath(
+            resolveTaskVariables(output, workspaceFolder, undefined),
+            workspaceFolder?.uri.fsPath,
+          )
+        : undefined;
+    return pdfPath && /\.pdf$/i.test(pdfPath)
+      ? vscode.Uri.file(pdfPath)
+      : undefined;
+  }
+
   const execution = task.execution;
   if (!(execution instanceof vscode.ProcessExecution)) {
     return undefined;
   }
 
-  const workspaceFolder = getTaskWorkspaceFolder(task);
   const compiler = path
     .basename(
       stripOuterQuotes(
@@ -222,7 +239,7 @@ export async function recompilePdf(resource: vscode.Uri): Promise<void> {
   const candidates = (await vscode.tasks.fetchTasks()).filter(matches);
   if (!candidates.length) {
     throw new Error(
-      'No LaTeX build task targets this PDF. Configure a direct compiler process task with an explicit .tex input and output path; ${file} refers to the active PDF here.',
+      'No LaTeX build task targets this PDF. Map its task label to the output PDF in pdf-preview.taskOutputs, or configure a direct compiler process task with an explicit .tex input and output path; ${file} refers to the active PDF here.',
     );
   }
   const defaults = candidates.filter((task) => task.group?.isDefault);

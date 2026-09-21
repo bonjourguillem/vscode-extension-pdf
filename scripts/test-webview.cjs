@@ -155,7 +155,7 @@ function fixturePdf(pageCount, revision) {
     const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
+    page.on('pageerror', error => { errors.push(error.message); console.error('PAGE ERROR', error); });
     await page.addInitScript(() => {
       window.sentMessages = [];
       window.receivedMessages = [];
@@ -217,17 +217,18 @@ function fixturePdf(pageCount, revision) {
 
     fs.writeFileSync(fixtureSource, 'Completely unrelated source content.');
     preview.invalidateSourceSelections();
-    const beforeFailure = await page.evaluate(() => receivedMessages.length);
-    await page.getByRole('button', { name: 'Copy source', exact: true }).click();
-    await page.waitForFunction(count => receivedMessages.length === count + 1, beforeFailure);
-    assert.equal(await page.evaluate(() => receivedMessages.at(-1).ok), false);
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expectedSourceCopy);
+    const beforeApproximateCopy = await page.evaluate(() => receivedMessages.length);
+    await page.keyboard.press('Meta+c');
+    await page.waitForFunction(count => receivedMessages.length === count + 1, beforeApproximateCopy);
+    assert.equal(await page.evaluate(() => receivedMessages.at(-1).ok), true);
+    assert.equal(await page.evaluate(() => receivedMessages.at(-1).message), 'Copied approximate source: fixture.tex, line 1. Check before using.');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Completely unrelated source content.\nfixture.tex:1');
     await page.keyboard.press('Meta+Shift+c');
-    await page.waitForFunction(count => receivedMessages.length === count + 2, beforeFailure);
+    await page.waitForFunction(count => receivedMessages.length === count + 2, beforeApproximateCopy);
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Selected source text. Page 1. Revision 1.');
     fs.writeFileSync(fixtureSource, sourceText);
     preview.invalidateSourceSelections();
-    console.log('PASS unverified source copy preserves clipboard; explicit PDF-text copy still works');
+    console.log('PASS Cmd+C copies approximate source with a warning; explicit PDF-text copy still works');
 
     await page.evaluate(() => {
       const request = sentMessages.filter(message => message.action === 'copy').at(-1);
@@ -495,6 +496,79 @@ function fixturePdf(pageCount, revision) {
         console.log('PASS full mixed selection Copy source and Go to source: '+pdf);
       }
     }
+
+    const shortTex = path.join(fixtureRoot, 'short-math-selection.tex');
+    fs.copyFileSync(path.join(root, 'src/test/fixtures/short-math-selection.tex'), shortTex);
+    execFileSync('lualatex', ['-synctex=1', '-interaction=nonstopmode', '-halt-on-error', shortTex], {
+      cwd: fixtureRoot, stdio: 'pipe',
+    });
+    const shortCases = [{pdf: shortTex.replace(/\.tex$/, '.pdf'), root: fixtureRoot, page: 1, source: shortTex}];
+    if (process.env.SHORT_SELECTION_PDF) shortCases.push({
+      pdf: process.env.SHORT_SELECTION_PDF, root: process.env.SHORT_SELECTION_ROOT,
+      page: Number(process.env.SHORT_SELECTION_PAGE || 1), source: process.env.SHORT_SELECTION_SOURCE,
+    });
+    for (const fixture of shortCases) {
+      externalPdf = fs.readFileSync(fixture.pdf);
+      preview.resource = uri(fixture.pdf);
+      preview.invalidateSourceSelections();
+      vscode.workspace.workspaceFolders = [{uri: uri(fixture.root)}];
+      await page.evaluate(() => sessionStorage.removeItem('webview-state'));
+      await page.goto(origin);
+      await page.waitForFunction(() => window.PDFViewerApplication?.pdfDocument && PDFViewerApplication.isInitialViewSet);
+      await page.waitForTimeout(700);
+      await page.evaluate(n => PDFViewerApplication.pdfViewer.scrollPageIntoView({pageNumber:n}), fixture.page);
+      await page.waitForFunction(n => document.querySelector(`.page[data-page-number="${n}"] .textLayer`)?.textContent.includes('ψ'), fixture.page);
+      // Allow PDF.js's saved-scale/initial-view pass to settle before selecting.
+      await page.waitForTimeout(700);
+      const source = fs.readFileSync(fixture.source, 'utf8');
+      let offset = source.indexOf('\\ket{\\psi}');
+      assert.ok(offset >= 0);
+      for (let occurrence = 0; occurrence < 4; occurrence++) {
+        offset = source.indexOf('\\psi', offset);
+        const beforeSource = source.slice(0, offset);
+        const line = beforeSource.split('\n').length;
+        const column = offset - beforeSource.lastIndexOf('\n') - 1;
+        offset += 4;
+        await page.evaluate(({n, occurrence}) => {
+          window.openedSource = undefined;
+          const layer = document.querySelector(`.page[data-page-number="${n}"] .textLayer`);
+          const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+          let seen = 0;
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            for (let i = 0; i < node.length; i++) {
+              if (node.textContent[i] !== 'ψ' || seen++ !== occurrence) continue;
+              const range = document.createRange(); range.setStart(node, i); range.setEnd(node, i+1);
+              window.getSelection().removeAllRanges(); window.getSelection().addRange(range);
+              node.parentElement.dispatchEvent(new MouseEvent('mouseup', {bubbles:true}));
+              return;
+            }
+          }
+          throw new Error('Missing ψ occurrence '+occurrence);
+        }, {n:fixture.page, occurrence});
+        await page.waitForTimeout(100);
+        const count = await page.evaluate(() => receivedMessages.length);
+        if (occurrence === 3) await page.keyboard.press('Meta+c');
+        else await page.getByRole('button', {name:'Copy source', exact:true}).click();
+        await page.waitForFunction(count => receivedMessages.length > count, count);
+        const result = await page.evaluate(() => receivedMessages.at(-1));
+        const request = await page.evaluate(() => sentMessages.filter(m => m.action === 'copy').at(-1));
+        assert.ok(result.ok, JSON.stringify({fixture, occurrence, result, request}));
+        assert.equal(request.selectionText, 'ψ');
+        assert.equal(request.selectionContext.text.slice(request.selectionContext.start, request.selectionContext.end), 'ψ');
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `\\psi\n${path.relative(fixture.root, fixture.source)}:${line}`);
+        await page.getByRole('button', {name:'Go to source', exact:true}).click();
+        await page.waitForFunction(() => window.openedSource);
+        const opened = await page.evaluate(() => openedSource);
+        assert.equal(opened.excerpt, '\\psi');
+        assert.equal(opened.startLine, line);
+        assert.equal(opened.startColumn, column);
+        assert.equal(opened.endColumn, column+4);
+      }
+      await page.screenshot({path:path.join(os.tmpdir(), 'pdf-short-psi-selection.png')});
+      console.log('PASS all four single ψ selections, Copy source, keyboard copy and exact Go to source: '+fixture.pdf);
+    }
+
     assert.deepEqual(errors, []);
     console.log('All browser checks passed.');
   } finally {

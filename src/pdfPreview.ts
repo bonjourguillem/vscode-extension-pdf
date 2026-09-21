@@ -64,6 +64,7 @@ export class PdfPreview extends Disposable {
           action?: unknown;
           probes?: unknown;
           selectionText?: unknown;
+          selectionContext?: import('./latexSourceMatcher').LatexSelectionContext;
           sourceKind?: unknown;
           compiledSelection?: import('./compiledSourceMap').CompiledSourceSelection;
         };
@@ -276,6 +277,7 @@ export class PdfPreview extends Disposable {
     action?: unknown;
     probes?: unknown;
     selectionText?: unknown;
+    selectionContext?: import('./latexSourceMatcher').LatexSelectionContext;
     sourceKind?: unknown;
     compiledSelection?: import('./compiledSourceMap').CompiledSourceSelection;
   }): Promise<void> {
@@ -335,6 +337,7 @@ export class PdfPreview extends Disposable {
           selectionText,
           sourceKind,
           message.compiledSelection,
+          message.selectionContext,
         );
         if (generation !== this._sourceGeneration) {
           throw new Error(
@@ -354,23 +357,26 @@ export class PdfPreview extends Disposable {
         if (
           !selectionText ||
           references.length === 0 ||
-          references.some(
-            (reference) =>
-              reference.matchKind !== 'exact' &&
-              reference.matchKind !== 'tracked',
-          )
+          references.some((reference) => reference.matchKind === 'diagram')
         ) {
           throw new Error(
-            'Only an approximate source location is available; the selected text could not be verified. The clipboard was not changed. Go to source opens that approximate location. Cmd+Shift+C (macOS) / Ctrl+Shift+C copies PDF text.',
+            'No copyable LaTeX source was found. The clipboard was not changed.',
           );
         }
+        const approximate = references.some(
+          (reference) =>
+            reference.matchKind !== 'exact' &&
+            reference.matchKind !== 'tracked',
+        );
         await vscode.env.clipboard.writeText(
           formatSourceReferences(references),
         );
         this.postSourceActionResult(
           requestId,
           true,
-          `Copied ${references.some((ref) => ref.matchKind === 'tracked') ? 'compiled source span: ' : ''}${this.describeReferences(references)}`,
+          approximate
+            ? `Copied approximate source: ${this.describeReferences(references)}. Check before using.`
+            : `Copied ${references.some((ref) => ref.matchKind === 'tracked') ? 'compiled source span: ' : ''}${this.describeReferences(references)}`,
         );
       } else {
         const reference = await this.pickSourceReference(references);

@@ -172,18 +172,18 @@ source** to choose a file, or copy the rendered PDF text.
 Both actions share one resolver and cache the result for the current selection.
 With a verified match, they use exactly the same source span. Navigation can also
 open an approximate SyncTeX location, explicitly labeled in the popup and status
-bar. Copying an approximate location could put unrelated LaTeX on the clipboard,
-so Copy source requires a verified match.
+bar. Copy source uses that same approximate span when an exact match is unavailable
+and shows a concise warning so the copied LaTeX can be checked before use.
 
 The reverse mapping is not always one-to-one: different macros can render the same
 text, LaTeX generates labels such as list numbers, and SyncTeX may map a whole box
 to a source line. Text matching refines these locations where possible.
 
-**Copy source** writes to the clipboard only when selected text matches a recognized,
-unambiguous source span. Approximate matches, unresolved commands, missing glyphs,
-and differing source fragments that normalize to the same text leave the clipboard
-untouched and show an error. **Go to source** still accepts approximate locations.
-Use Cmd+Shift+C (macOS) or Ctrl+Shift+C to copy the rendered PDF text at any time.
+**Copy source** prefers a recognized, unambiguous source span. For approximate
+matches, unresolved commands, missing glyphs, and differing source fragments that
+normalize to the same text, it copies the same best-effort span used by **Go to
+source** and labels the result approximate. Use Cmd+Shift+C (macOS) or
+Ctrl+Shift+C to copy the rendered PDF text instead.
 
 The matcher recognizes paragraph and spacing commands used by heading macros,
 including `\par`, `\addvspace{...}`, and `\nopagebreak[...]`. It accounts for

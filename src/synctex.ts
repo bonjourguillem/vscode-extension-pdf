@@ -6,7 +6,10 @@ import {
 import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { findLatexSourceMatch } from './latexSourceMatcher';
+import {
+  findLatexSourceMatch,
+  type LatexSelectionContext,
+} from './latexSourceMatcher';
 import { enclosingDiagram } from './sourceStructure';
 import { loadProjectMacroPreamble } from './projectMacroPreamble';
 import {
@@ -202,6 +205,7 @@ function readSourceReference(
   selectionText?: string,
   sourceKind: 'text' | 'position' = 'text',
   sourceCache = new Map<string, SourceSnapshot>(),
+  selectionContext?: LatexSelectionContext,
 ): SourceReference {
   let snapshot = sourceCache.get(range.filePath);
   if (!snapshot) {
@@ -245,6 +249,7 @@ function readSourceReference(
         )),
         literalSource ? 'literal' : 'latex',
         loadCompiledLatexLabels(pdfPath, allowedRoots),
+        selectionContext,
       )
     : undefined;
   if (refined) {
@@ -437,6 +442,7 @@ export async function resolveSourceReferences(
   selectionText?: string,
   sourceKind: 'text' | 'position' = 'text',
   compiledSelection?: CompiledSourceSelection,
+  selectionContext?: LatexSelectionContext,
 ): Promise<SourceReference[]> {
   if (sourceKind === 'text') {
     const compiled = resolveCompiledSource(
@@ -563,6 +569,7 @@ export async function resolveSourceReferences(
         refinementText,
         sourceKind,
         sourceCache,
+        selectionContext,
       ),
     );
   } catch (error) {
@@ -588,6 +595,7 @@ export async function resolveSourceReferences(
           selectionText,
           sourceKind,
           sourceCache,
+          selectionContext,
         );
         if (reference.matchKind === 'exact') {
           const key = JSON.stringify([

@@ -24,6 +24,7 @@ suite('LaTeX build preview restoration', () => {
     const executed: vscode.Task[] = [];
     const running: { task: vscode.Task }[] = [];
     const control = {
+      outputs: {} as Record<string, string>,
       saved: true,
       saveCalls: 0,
       pickCalls: 0,
@@ -55,7 +56,8 @@ suite('LaTeX build preview restoration', () => {
       workspace: {
         workspaceFolders: [folder],
         getConfiguration: () => ({
-          get: () => control.saveBeforeRun,
+          get: (name: string) =>
+            name === 'taskOutputs' ? control.outputs : control.saveBeforeRun,
           update: (name: string, value: string, target: number) => {
             assert.strictEqual(name, 'saveBeforeRun');
             assert.strictEqual(target, 2);
@@ -159,6 +161,63 @@ suite('LaTeX build preview restoration', () => {
       },
     };
   }
+
+  test('mapped wrapper tasks recompile the final PDF and restore its preview', async () => {
+    const h = harness();
+    const main = h.task(
+      ['build.sh', 'notes'],
+      '${workspaceFolder}',
+      '/bin/bash',
+      'Build notes',
+    );
+    const other = h.task(
+      ['build.sh', 'other'],
+      '${workspaceFolder}',
+      '/bin/bash',
+      'Build other',
+    );
+    h.control.outputs = {
+      'Build notes': 'main.pdf',
+      'Build other': 'other.pdf',
+    };
+    h.available.push(other, main);
+    await h.recompile();
+    assert.strictEqual(h.executed[0], main);
+    h.running.push({ task: main });
+    await h.recompile();
+    assert.strictEqual(h.executed.length, 1);
+    const execution = { task: main };
+    h.open.add('/workspace/Algorithms/main.pdf');
+    h.emit('onDidStartTask', execution);
+    h.emit('onDidEndTaskProcess', execution, 0);
+    assert.deepStrictEqual(h.revealed, ['/workspace/Algorithms/main.pdf']);
+  });
+
+  test('explicit outputs override inference and support shell tasks', () => {
+    const h = harness();
+    const task = h.task(['main.tex']);
+    h.control.outputs[task.name] = '${workspaceFolder}/published/main.pdf';
+    assert.strictEqual(
+      h.infer(task),
+      '/workspace/Algorithms/published/main.pdf',
+    );
+    task.execution = undefined;
+    assert.strictEqual(
+      h.infer(task),
+      '/workspace/Algorithms/published/main.pdf',
+    );
+    h.control.outputs[task.name] = '/absolute/main.pdf';
+    assert.strictEqual(h.infer(task), '/absolute/main.pdf');
+  });
+
+  test('invalid explicit outputs never fall back to a different inferred PDF', () => {
+    const h = harness();
+    const task = h.task(['main.tex']);
+    for (const output of ['', '${file}', '${input:pdf}', 'main.tex']) {
+      h.control.outputs[task.name] = output;
+      assert.strictEqual(h.infer(task), undefined);
+    }
+  });
 
   test('recognizes the compiled-source builder and its explicit output', () => {
     const h = harness();

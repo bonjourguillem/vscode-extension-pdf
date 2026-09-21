@@ -147,6 +147,12 @@ async function main() {
     })
     const safeTasks = JSON.parse(tasks)
     for (const task of safeTasks.tasks) task.command = path.join(root, 'bin', 'latexmk')
+    const mainTask = safeTasks.tasks.find(task => task.label === 'LaTeX: Build main document')
+    mainTask.command = '/bin/bash'
+    mainTask.args = [path.join(root, 'bin', 'latexmk')]
+    fs.writeFileSync(path.join(root, 'workspace', '.vscode', 'settings.json'), JSON.stringify({
+      'pdf-preview.taskOutputs': { 'LaTeX: Build main document': 'main.pdf' },
+    }))
     fs.writeFileSync(path.join(root, 'workspace', '.vscode', 'tasks.json'), JSON.stringify(safeTasks))
     fs.writeFileSync(path.join(root, 'bin', 'latexmk'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
     fs.writeFileSync(path.join(root, 'test.js'), `exports.run = ${runInsideHost.toString()};\n`)

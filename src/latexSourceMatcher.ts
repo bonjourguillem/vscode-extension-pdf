@@ -76,6 +76,12 @@ interface MacroDefinition {
   uncertain?: boolean;
 }
 
+export interface LatexSelectionContext {
+  text: string;
+  start: number;
+  end: number;
+}
+
 export interface LatexSourceMatch {
   startOffset: number;
   endOffset: number;
@@ -211,6 +217,8 @@ const symbolCommands: Readonly<Record<string, string>> = {
 // fonts. Only try these as alternate source renderings; never globally rewrite
 // ordinary letters or punctuation in a PDF selection.
 const legacyPdfSymbols: Readonly<Record<string, string>> = {
+  langle: '〈',
+  rangle: '〉',
   setminus: '\\',
   Delta: '∆',
   cdot: '·',
@@ -974,6 +982,33 @@ function macroPreservesArguments(
   return transparent;
 }
 
+/** Project arguments only through explicit mathematical delimiters. Unlike
+ * arbitrary rendering macros, these cannot transform, duplicate, or hide them.
+ */
+function macroDelimitsArguments(definition: MacroDefinition): boolean {
+  const parameters = [...definition.body.matchAll(/#([1-9])/gu)].map((m) =>
+    Number(m[1]),
+  );
+  if (
+    definition.uncertain ||
+    definition.defaultArgument !== undefined ||
+    parameters.length !== definition.argumentCount ||
+    parameters.length === 0 ||
+    parameters.some((value, index) => value !== index + 1)
+  )
+    return false;
+  return (
+    definition.body
+      .replace(/\\(?:left|right|middle)\s*\./gu, '')
+      .replace(
+        /\\(?:left|right|middle|langle|rangle|lvert|rvert|lVert|rVert|vert|Vert|lbrace|rbrace|lbrack|rbrack)\b/gu,
+        '',
+      )
+      .replace(/#[1-9]/gu, '')
+      .replace(/[\s{}|()[\]]/gu, '') === ''
+  );
+}
+
 function normalizeLatexSource(
   source: string,
   baseOffset: number,
@@ -1296,6 +1331,34 @@ function normalizeLatexSource(
           const nextStack = new Set(expansionStack);
           nextStack.add(command.name);
           const expansionStart = values.length;
+          if (
+            inMath &&
+            invocationArguments.length === definition.argumentCount &&
+            macroDelimitsArguments(definition)
+          ) {
+            for (const part of definition.body.split(/(#[1-9])/u)) {
+              const parameter = /^#([1-9])$/u.exec(part);
+              if (parameter) {
+                const argument = invocationArguments[Number(parameter[1]) - 1];
+                visit(
+                  argument.content,
+                  fragmentOffset + (argument.start ?? 0),
+                  fixedOrigin,
+                  depth + 1,
+                  nextStack,
+                  inMath,
+                );
+              } else {
+                visit(part, 0, invocationOrigin, depth + 1, nextStack, inMath);
+              }
+            }
+            wrappers.push({
+              source: invocationOrigin,
+              start: expansionStart,
+              end: values.length,
+            });
+            continue;
+          }
           const expansionWrappers = wrappers.length;
           const expansionUncertainty = uncertainSpans.length;
           visit(expanded, 0, invocationOrigin, depth + 1, nextStack, inMath);
@@ -2264,6 +2327,7 @@ export function findLatexSourceMatch(
   macroPreamble = '',
   sourceMode: 'latex' | 'literal' = 'latex',
   compiledLabels: ReadonlyMap<string, CompiledLatexLabel> = new Map(),
+  selectionContext?: LatexSelectionContext,
 ): LatexSourceMatch | undefined {
   const selection = normalizePdfSelection(selectionText);
   const selectionVariants = new Map<
@@ -2289,8 +2353,32 @@ export function findLatexSourceMatch(
     }
   }
   const selections = [...selectionVariants.keys()];
-  if (selection.length < MINIMUM_MATCH_LENGTH) {
-    return undefined;
+  const shortSelection = selection.length < MINIMUM_MATCH_LENGTH;
+  let shortContext: { text: string; start: number } | undefined;
+  if (shortSelection) {
+    if (!selection || !selectionContext || sourceMode === 'literal')
+      return undefined;
+    const { text, start, end } = selectionContext;
+    if (
+      typeof text !== 'string' ||
+      text.length > 2048 ||
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < 0 ||
+      end <= start ||
+      end > text.length ||
+      normalizePdfSelection(text.slice(start, end)) !== selection
+    )
+      return undefined;
+    const before = normalizePdfSelection(text.slice(0, start));
+    const after = normalizePdfSelection(text.slice(end));
+    const contextText = normalizePdfSelection(text);
+    if (
+      contextText.length < MINIMUM_MATCH_LENGTH ||
+      contextText !== before + selection + after
+    )
+      return undefined;
+    shortContext = { text: contextText, start: before.length };
   }
 
   const { lineStarts, definitions, itemLabels, rawRanges } = sourceContextFor(
@@ -2349,9 +2437,11 @@ export function findLatexSourceMatch(
     );
     normalizedWindows.push(normalized);
     for (const selected of selections) {
-      if (selected.length < MINIMUM_MATCH_LENGTH) continue;
-      let occurrence = normalized.text.indexOf(selected);
-      while (occurrence >= 0) {
+      if (selected.length < MINIMUM_MATCH_LENGTH && !shortContext) continue;
+      const needle = shortContext?.text ?? selected;
+      let contextOccurrence = normalized.text.indexOf(needle);
+      while (contextOccurrence >= 0) {
+        const occurrence = contextOccurrence + (shortContext?.start ?? 0);
         const firstSpan = normalized.spans[occurrence];
         const lastSpan = normalized.spans[occurrence + selected.length - 1];
         if (firstSpan && lastSpan) {
@@ -2409,6 +2499,21 @@ export function findLatexSourceMatch(
             confidence: 1,
             exact:
               !selectionHasUnmappedGlyphs &&
+              !normalized.wrappers.some(
+                (wrapper) =>
+                  balancedSpan.start <= wrapper.source.start &&
+                  balancedSpan.end >= wrapper.source.end &&
+                  (occurrence > wrapper.start ||
+                    occurrence + selected.length < wrapper.end),
+              ) &&
+              (!shortContext ||
+                !normalized.uncertainSpans.some(
+                  (span) =>
+                    span.start <
+                      normalized.spans[contextOccurrence + needle.length - 1]
+                        .end &&
+                    span.end > normalized.spans[contextOccurrence].start,
+                )) &&
               joinsVerified &&
               terminalVerified &&
               !(
@@ -2440,7 +2545,10 @@ export function findLatexSourceMatch(
           if (joinsVerified && terminalVerified)
             exactCandidates.push(candidate);
         }
-        occurrence = normalized.text.indexOf(selected, occurrence + 1);
+        contextOccurrence = normalized.text.indexOf(
+          needle,
+          contextOccurrence + 1,
+        );
       }
     }
   }
@@ -2459,8 +2567,21 @@ export function findLatexSourceMatch(
         source.slice(candidate.startOffset, candidate.endOffset),
       ),
     );
-    return { ...closest, exact: closest.exact && excerpts.size === 1 };
+    const uniqueSpans = new Set(
+      exactCandidates.map(
+        (candidate) => `${candidate.startOffset}:${candidate.endOffset}`,
+      ),
+    );
+    return {
+      ...closest,
+      exact:
+        closest.exact &&
+        excerpts.size === 1 &&
+        (!shortSelection || uniqueSpans.size === 1),
+    };
   }
+
+  if (shortSelection) return undefined;
 
   const selectedLineCount = Math.max(1, selectionText.split(/\r?\n/u).length);
   const maximumSpan = Math.min(

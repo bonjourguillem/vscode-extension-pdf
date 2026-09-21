@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.6.5 (2026/09/18)
+
+- Copy the same best-effort LaTeX span used by Go to source when only an
+  approximate match is available, with a concise warning in the source popup.
+- Fix Copy source and Go to source for single math symbols, including each `\psi`
+  inside ket, bra, and inner-product macros. Use surrounding PDF text to locate
+  the selected occurrence and preserve its exact argument source range.
+- Recognize the angle-bracket glyphs extracted from Computer Modern PDFs without
+  conflating distinct literal source characters.
+- Add single-symbol regressions and a compiled LuaLaTeX browser fixture covering
+  popup copy, keyboard copy, and exact source navigation.
+
+## 1.6.4 (2026/09/16)
+
+- Support explicit task-to-PDF mappings with `pdf-preview.taskOutputs`, including
+  shell scripts and builds that copy their final PDF to another directory.
+- Use the same mapping for recompilation and successful-build preview restoration.
+
 ## 1.6.3 (2026/09/14)
 
 - Fix numeric zoom increasing by 100 times when refreshing or restoring a PDF.

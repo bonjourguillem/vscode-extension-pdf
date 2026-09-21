@@ -23,10 +23,10 @@ All of the following must be true:
 
 1. At least one PDF is open in this extension before the task starts.
 2. The task label can be any descriptive name. `LaTeX: Build` remains a useful convention.
-3. The task uses `"type": "process"` and directly runs one of these commands:
+3. The task has an explicit `pdf-preview.taskOutputs` mapping (see below), or uses `"type": "process"` and directly runs one of these commands:
    `latexmk`, `pdflatex`, `xelatex`, `lualatex`, or `tectonic`.
-4. One task argument ends in `.tex`.
-5. The extension can infer the output PDF from the `.tex` argument, output-directory
+4. Without an explicit mapping, one task argument ends in `.tex`.
+5. The mapping identifies the final PDF, or the extension can infer the output PDF from the `.tex` argument, output-directory
    option, and optional job name.
 6. The inferred output PDF is one of the PDFs open in the viewer when the task starts
    and when it finishes.
@@ -164,23 +164,27 @@ For example:
 
 is inferred to produce `${workspaceFolder}/pdf/handout.pdf`.
 
-## Unsupported or ambiguous tasks
+## Wrapper scripts and explicit outputs
 
-Shell tasks and wrapper scripts are intentionally not parsed. For example, this does
-not trigger the feature:
+For shell tasks, wrapper scripts, or builds that copy the PDF after compilation,
+map the exact task label to the final PDF in `.vscode/settings.json`:
 
-```jsonc
+```json
 {
-  "label": "LaTeX: Build main document",
-  "type": "shell",
-  "command": "./scripts/build-latex.sh",
+  "pdf-preview.taskOutputs": {
+    "LaTeX: Build lecture notes": "main.pdf",
+    "LaTeX: Build prerequisites": "Prerequisities.pdf"
+  }
 }
 ```
 
-A wrapper can run arbitrary commands, select inputs dynamically, or produce several
-PDFs, so the extension cannot safely determine which open PDF it belongs to. Prefer a
-direct `process` task when success-only terminal hiding is wanted.
+Paths are relative to the task's workspace folder, or absolute.
+`${workspaceFolder}` and `${workspaceFolder:name}` are supported. File-dependent
+variables such as `${file}` are not supported in mappings because the active
+editor may be the PDF. In multi-root workspaces, put mappings in each folder's
+settings so identical task labels can have different outputs.
 
-The same limitation applies when a compiler configuration produces a PDF with a name
-or location that is not represented by the task's arguments. In that case the build
-still runs normally; the terminal simply remains open.
+An explicit mapping overrides automatic inference and is used for both the
+Recompile button and successful-build preview restoration. Invalid mappings do
+not fall back to an inferred path. Keep the label in sync if you rename a task.
+Without a mapping, shell tasks and arbitrary wrapper scripts are not parsed.

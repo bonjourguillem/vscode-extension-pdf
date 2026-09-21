@@ -63,6 +63,10 @@ documents the scripting architecture, VS Code worker constraint, compatibility
 migrations, and required upgrade tests.
 Remaining matching and integration work is recorded in [TODO.md](TODO.md).
 
+Single-symbol selections use nearby PDF text to distinguish repeated occurrences.
+Selecting ψ inside a ket, bra, or inner product copies its `\psi` argument and opens
+that argument's exact source position when the context uniquely verifies it.
+
 The symbol catalog covers 2,398 standalone math symbols and 44 accents. See
 [the catalog provenance](vendor/unicode-math/README.md) for its source and license.
 
