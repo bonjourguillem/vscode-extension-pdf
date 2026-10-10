@@ -85,6 +85,13 @@ function fixturePdf(pageCount, revision) {
     `h1,5:${unit(200)},${unit(280)}:${unit(100)}`,
     ']',
     '}1',
+    // Page 2 draws the same path; its packaged picture box locates the block.
+    '{2',
+    `[1,5:0,0:${unit(600)},${unit(900)},0`,
+    `(1,5:${unit(200)},${unit(380)}:${unit(100)},${unit(50)},0`,
+    ')',
+    ']',
+    '}2',
   ].join('\n'));
   vscode.workspace.workspaceFolders = [{ uri: uri(fixtureRoot) }];
   // Use the production backend, SyncTeX parser, source matcher, and formatting.
@@ -93,6 +100,7 @@ function fixturePdf(pageCount, revision) {
     resource: uri(path.join(fixtureRoot, 'fixture.pdf')),
     _sourceSelections: new Map(),
     _sourceGeneration: 0,
+    _sourceBlocks: [],
     isPdfSourceProbe: value => value && Number.isFinite(value.page) && value.page >= 1 && Number.isFinite(value.x) && Number.isFinite(value.y),
     webviewEditor: { webview: { postMessage: message => sourceRequests.getStore().messages.push(message) } },
     openSourceReference: async reference => { sourceRequests.getStore().openedSource = reference; },
@@ -105,14 +113,15 @@ function fixturePdf(pageCount, revision) {
   const server = http.createServer((request, response) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     response.setHeader('Cache-Control', 'no-store');
-    if (pathname === '/source-action' && request.method === 'POST') {
+    if ((pathname === '/source-action' || pathname === '/source-block') && request.method === 'POST') {
       let body = '';
       request.on('data', chunk => { body += chunk; });
       request.on('end', () => {
         const result = { messages: [] };
         sourceRequests.run(result, async () => {
           try {
-            await preview.handleLatexSourceAction(JSON.parse(body));
+            if (pathname === '/source-block') await preview.copySourceBlock(JSON.parse(body));
+            else await preview.handleLatexSourceAction(JSON.parse(body));
             response.setHeader('Content-Type', 'application/json');
             response.end(JSON.stringify(result));
           } catch (error) {
@@ -164,8 +173,8 @@ function fixturePdf(pageCount, revision) {
         setState: value => sessionStorage.setItem('webview-state', JSON.stringify(value)),
         postMessage: message => {
           window.sentMessages.push(message);
-          if (message.type !== 'latex-source-action') return;
-          fetch('/source-action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(message) })
+          if (message.type !== 'latex-source-action' && message.type !== 'copy-source-block') return;
+          fetch(message.type === 'copy-source-block' ? '/source-block' : '/source-action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(message) })
             .then(response => response.json())
             .then(async result => {
               if (Object.hasOwn(result, 'clipboardText')) await navigator.clipboard.writeText(result.clipboardText);
@@ -282,6 +291,51 @@ function fixturePdf(pageCount, revision) {
     assert.equal(await page.evaluate(() => openedSource.matchKind), 'diagram');
     assert.equal(await page.evaluate(() => openedSource.excerpt), sourceText.split('\n').slice(2).join('\n'));
     console.log('PASS Alt+click resolves the complete diagram through production SyncTeX backend');
+
+    const blockMessages = { messages: [] };
+    sourceRequests.run(blockMessages, () => preview.sendSourceBlocks());
+    const [sourceBlocks] = blockMessages.messages;
+    assert.deepEqual(sourceBlocks.blocks.map(block => [block.label, block.rects]), [
+      ['fixture.tex:3-5', [{ page: 2, left: 198, top: 328, right: 302, bottom: 382 }]],
+    ]);
+    await page.evaluate(message => window.postMessage(message), sourceBlocks);
+    await page.evaluate(() => { PDFViewerApplication.pdfViewer.currentPageNumber = 2; });
+    await page.waitForTimeout(300);
+    // Hover the drawn path's corner; no text is needed.
+    const corner = await page.evaluate(() => {
+      const pageView = PDFViewerApplication.pdfViewer.getPageView(1);
+      const box = pageView.div.querySelector('.canvasWrapper').getBoundingClientRect();
+      const [x, y] = pageView.viewport.convertToViewportPoint(290, 560);
+      return { x: box.left + x, y: box.top + y };
+    });
+    await page.mouse.move(corner.x, corner.y, { steps: 3 });
+    await page.locator('#latexBlockCopy').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#latexBlockCopy').getAttribute('title'), 'Copy LaTeX source: fixture.tex:3-5');
+    const outline = await page.locator('#latexBlockOutline').boundingBox();
+    assert.ok(outline.x < corner.x && corner.x < outline.x + outline.width, JSON.stringify({ outline, corner }));
+    fs.writeFileSync(path.join(fixtureRoot, 'fixture.pdf'), fixturePdf(5, 1));
+    const copyButton = await page.locator('#latexBlockCopy').boundingBox();
+    await page.mouse.move(copyButton.x + 11, copyButton.y + 11, { steps: 5 });
+    await page.mouse.click(copyButton.x + 11, copyButton.y + 11);
+    await page.waitForFunction(() => receivedMessages.at(-1)?.type === 'source-block-result');
+    assert.equal(await page.evaluate(() => receivedMessages.at(-1).message), 'Copied lines 3-5');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()),
+      sourceText.split('\n').slice(2).join('\n') + '\nfixture.tex:3-5');
+    await page.locator('#latexBlockCopy.copied').waitFor();
+    console.log('PASS hovering a diagram shows a block button that copies its source and path');
+
+    const newer = new Date(Date.now() + 5000);
+    fs.utimesSync(fixtureSource, newer, newer);
+    await page.evaluate(() => navigator.clipboard.writeText('unchanged'));
+    await page.waitForTimeout(1900);
+    await page.mouse.click(copyButton.x + 11, copyButton.y + 11);
+    await page.waitForFunction(() => receivedMessages.at(-1)?.type === 'source-block-result' && !receivedMessages.at(-1).ok);
+    assert.match(await page.evaluate(() => receivedMessages.at(-1).message), /^Recompile the document ! fixture\.tex changed/);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'unchanged');
+    fs.writeFileSync(path.join(fixtureRoot, 'fixture.pdf'), fixturePdf(5, 1));
+    fs.utimesSync(path.join(fixtureRoot, 'fixture.pdf'), new Date(Date.now() + 10000), new Date(Date.now() + 10000));
+    await page.mouse.move(10, 10);
+    console.log('PASS a block whose source is newer than the PDF is not copied');
 
     await page.evaluate(() => {
       const viewer = PDFViewerApplication.pdfViewer;

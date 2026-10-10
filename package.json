@@ -2,7 +2,7 @@
   "name": "pdf-local",
   "displayName": "vscode-pdf (local sidebar fix)",
   "description": "Display pdf file in VSCode.",
-  "version": "1.6.6",
+  "version": "1.6.7",
   "publisher": "guillemmassague",
   "engines": {
     "vscode": "^1.134.0"
@@ -106,6 +106,17 @@
           "markdownDescription": "Path to the fallback `synctex` executable used by **Copy source** and **Go to source** when built-in SyncTeX parsing cannot resolve a selection. Leave empty to use MacTeX's standard path on macOS, or `synctex` from `PATH` elsewhere.",
           "type": "string",
           "default": ""
+        },
+        "pdf-preview.blockCopy.enabled": {
+          "markdownDescription": "Show a copy button beside LaTeX blocks (displayed formulas, diagrams, listings, environments such as `exercise`, and `\\notetheorem`/`\\noteidea`) when the pointer is over them. The button copies the block's source followed by its `path:lines` reference. Requires SyncTeX data beside the PDF.",
+          "type": "boolean",
+          "default": true
+        },
+        "pdf-preview.blockCopy.maxLines": {
+          "markdownDescription": "Maximum number of source lines copied by a block's copy button. Longer blocks keep their first and last lines around a `% ... N lines omitted ...` comment; the reference still names the full line range. `0` copies every line.",
+          "type": "integer",
+          "default": 25,
+          "minimum": 0
         },
         "pdf-preview.taskOutputs": {
           "markdownDescription": "Map VS Code task labels to their final PDF output paths. Paths are relative to the workspace folder or absolute; `${workspaceFolder}` is supported. Use this for shell tasks, wrapper scripts, or outputs copied after compilation. Explicit mappings override automatic compiler detection. In multi-root workspaces, configure this in each folder\u2019s settings.",

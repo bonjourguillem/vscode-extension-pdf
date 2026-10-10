@@ -36,6 +36,46 @@ is labeled **diagram source**. This does not require a PDF text selection and do
 not authorize copying an unverified text span. Outside a recognized drawing
 environment, point navigation opens a labeled approximate source location.
 
+## Copying a whole block
+
+Point at a displayed formula, diagram, or environment in the PDF. A dashed outline
+marks the block and a copy button appears beside its top-right corner. Click it to
+copy the block's complete source followed by its `path:start-end` reference, without
+selecting anything. The button's tooltip names the file and lines.
+
+Blocks are:
+
+- displayed math: `\[...\]`, `$$...$$`, `equation`, `align`, `gather`,
+  `multline`, `flalign`, `alignat`, `eqnarray` (starred or not);
+- diagrams: `tikzpicture`, `tikzcd`, `picture`, `circuitikz`, `forest`, `pspicture`;
+- listings: `lstlisting`, `verbatim`, `minted`;
+- other text environments, such as `exercise`, `solution`, `itemize`, `tabular`,
+  `figure`, or `proofsteps`;
+- the block macros `\notetheorem{...}{...}{...}` and `\noteidea{...}{...}`.
+
+Layout wrappers such as `center`, `minipage`, and `multicols` are not blocks, but
+the blocks inside them are. Environments nest: pointing at a formula inside an
+exercise offers the formula, and pointing at the exercise's text offers the whole
+exercise. The button stays with its block while the pointer moves to it. Nothing
+inside a formula, diagram, or block macro is offered separately. TeX typesets a
+macro's arguments only after reading all of them, so SyncTeX credits everything
+inside them to the macro's last line.
+
+Blocks longer than `pdf-preview.blockCopy.maxLines` (default 25) keep their first
+and last lines, 12 each by default, joined by a comment such as
+`% ... 18 lines omitted ...`. The
+reference still names the full line range. Set the limit to `0` to copy every line,
+or set `pdf-preview.blockCopy.enabled` to `false` to hide the buttons.
+
+The copy is refused, leaving the clipboard unchanged, when the block's file was
+saved after the PDF was built. Recompile first. Unsaved editor changes do not
+matter: the saved file is what the PDF shows.
+
+The extension finds the blocks in every `.tex` input recorded by SyncTeX inside the
+open workspace and places them using the SyncTeX boxes and glyph records credited to
+their lines. A block without typeset content, such as one excluded by a conditional,
+gets no button.
+
 ## Recompilation and outdated PDFs
 
 The toolbar shows **Recompile the document !** when a mapped source or recorded

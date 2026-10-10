@@ -6,6 +6,8 @@ import { recompilePdf } from './latexBuild';
 import { PdfFileChangeCoordinator } from './pdfFileChangeCoordinator';
 import { PdfFreshnessTracker } from './pdfFreshness';
 import { isPdfFileReady } from './pdfFileReady';
+import { locatePdfSourceBlocks, PdfSourceBlock } from './pdfSourceBlocks';
+import { findSourceBlocks, sourceBlockExcerpt } from './sourceStructure';
 import {
   formatSourceReferences,
   PdfSourceProbe,
@@ -31,6 +33,8 @@ export class PdfPreview extends Disposable {
   private _freshnessRequest = 0;
   private _freshnessInitialized = false;
   private _pdfTemporarilyUnavailable = false;
+  private _sourceBlocks: PdfSourceBlock[] = [];
+  private _sourceBlocksTimer: NodeJS.Timeout | undefined;
 
   constructor(
     private readonly extensionRoot: vscode.Uri,
@@ -67,6 +71,7 @@ export class PdfPreview extends Disposable {
           selectionContext?: import('./latexSourceMatcher').LatexSelectionContext;
           sourceKind?: unknown;
           compiledSelection?: import('./compiledSourceMap').CompiledSourceSelection;
+          blockId?: unknown;
         };
         switch (received.type) {
           case 'reopen-as-text': {
@@ -88,6 +93,11 @@ export class PdfPreview extends Disposable {
           }
           case 'webview-ready': {
             void this.updateFreshness();
+            this.scheduleSourceBlocks();
+            break;
+          }
+          case 'copy-source-block': {
+            void this.copySourceBlock(received);
             break;
           }
         }
@@ -107,6 +117,9 @@ export class PdfPreview extends Disposable {
         this._freshnessRequest += 1;
         if (this._freshnessTimer) {
           clearTimeout(this._freshnessTimer);
+        }
+        if (this._sourceBlocksTimer) {
+          clearTimeout(this._sourceBlocksTimer);
         }
       }),
     );
@@ -136,6 +149,20 @@ export class PdfPreview extends Disposable {
     this._register(watcher.onDidChange(reconcile));
     this._register(watcher.onDidCreate(reconcile));
     this._register(watcher.onDidDelete(reconcile));
+
+    // Compilers can finish the SyncTeX file after the PDF.
+    const synctexWatcher = this._register(
+      vscode.workspace.createFileSystemWatcher(
+        new vscode.RelativePattern(
+          vscode.Uri.file(path.dirname(resource.fsPath)),
+          `${path.basename(resource.fsPath, path.extname(resource.fsPath))}.synctex*`,
+        ),
+      ),
+    );
+    const synctexChanged = (): void => this.scheduleSourceBlocks();
+    this._register(synctexWatcher.onDidChange(synctexChanged));
+    this._register(synctexWatcher.onDidCreate(synctexChanged));
+    this._register(synctexWatcher.onDidDelete(synctexChanged));
 
     // VS Code shares its underlying file watching infrastructure. Ignore
     // unrelated events once the first dependency scan has completed.
@@ -188,6 +215,7 @@ export class PdfPreview extends Disposable {
       this.invalidateSourceSelections();
       this.webviewEditor.webview.postMessage({ type: 'reload' });
       this.scheduleFreshness();
+      this.scheduleSourceBlocks();
     }
   }
 
@@ -466,6 +494,133 @@ export class PdfPreview extends Disposable {
       ok,
       message,
     });
+  }
+
+  private scheduleSourceBlocks(): void {
+    if (this._sourceBlocksTimer) {
+      clearTimeout(this._sourceBlocksTimer);
+    }
+    this._sourceBlocksTimer = setTimeout(() => {
+      this._sourceBlocksTimer = undefined;
+      this.sendSourceBlocks();
+    }, 250);
+  }
+
+  /** Locate the copyable LaTeX blocks on the PDF's pages for the webview's
+   * hover buttons. Blocks are located once per PDF and SyncTeX build.
+   */
+  private sendSourceBlocks(): void {
+    if (this._previewState === 'Disposed') return;
+    const enabled = vscode.workspace
+      .getConfiguration('pdf-preview')
+      .get<boolean>('blockCopy.enabled', true);
+    let blocks: PdfSourceBlock[] = [];
+    if (enabled) {
+      try {
+        blocks = locatePdfSourceBlocks(
+          this.resource.fsPath,
+          (vscode.workspace.workspaceFolders || []).map(
+            (folder) => folder.uri.fsPath,
+          ),
+        );
+      } catch {
+        // Missing or unreadable SyncTeX data only disables the buttons.
+      }
+    }
+    this._sourceBlocks = blocks;
+    this.webviewEditor.webview.postMessage({
+      type: 'source-blocks',
+      blocks: blocks.map((block, id) => ({
+        id,
+        label: `${block.displayPath}:${
+          block.startLine === block.endLine
+            ? block.startLine
+            : `${block.startLine}-${block.endLine}`
+        }`,
+        rects: block.rects,
+      })),
+    });
+  }
+
+  private async copySourceBlock(message: {
+    requestId?: unknown;
+    blockId?: unknown;
+  }): Promise<void> {
+    const requestId =
+      typeof message.requestId === 'string' ? message.requestId : '';
+    if (!requestId) return;
+    const post = (ok: boolean, text: string): void => {
+      this.webviewEditor.webview.postMessage({
+        type: 'source-block-result',
+        requestId,
+        ok,
+        message: text,
+      });
+    };
+    try {
+      const block =
+        typeof message.blockId === 'number'
+          ? this._sourceBlocks[message.blockId]
+          : undefined;
+      if (!block) {
+        throw new Error(
+          'This block is no longer available. Refresh the PDF and try again.',
+        );
+      }
+      const [sourceStats, pdfStats] = await Promise.all([
+        fs.promises.stat(block.filePath),
+        fs.promises.stat(this.resource.fsPath),
+      ]);
+      const source = await fs.promises.readFile(block.filePath, 'utf8');
+      // The PDF shows the source as it was compiled. A newer saved source
+      // may have moved or changed the block.
+      if (
+        sourceStats.mtimeMs > pdfStats.mtimeMs ||
+        !findSourceBlocks(source).some(
+          (current) =>
+            current.startOffset === block.startOffset &&
+            current.endOffset === block.endOffset &&
+            current.name === block.name,
+        )
+      ) {
+        throw new Error(
+          `Recompile the document ! ${block.displayPath} changed after this PDF was built. The clipboard was not changed.`,
+        );
+      }
+      const maxLines = vscode.workspace
+        .getConfiguration('pdf-preview')
+        .get<number>('blockCopy.maxLines', 25);
+      const excerpt = sourceBlockExcerpt(source, block, maxLines);
+      await vscode.env.clipboard.writeText(
+        formatSourceReferences([
+          {
+            matchKind: 'exact',
+            filePath: block.filePath,
+            displayPath: block.displayPath,
+            startLine: excerpt.startLine,
+            startColumn: excerpt.startColumn,
+            endLine: excerpt.endLine,
+            endColumn: excerpt.endColumn,
+            excerpt: excerpt.text,
+          },
+        ]),
+      );
+      const lines =
+        block.startLine === block.endLine
+          ? `line ${block.startLine}`
+          : `lines ${block.startLine}-${block.endLine}`;
+      post(
+        true,
+        excerpt.omittedLines > 0
+          ? `Copied ${lines} (${excerpt.omittedLines} middle lines omitted)`
+          : `Copied ${lines}`,
+      );
+    } catch (error) {
+      post(
+        false,
+        error instanceof Error ? error.message : 'Unable to copy this block.',
+      );
+    }
   }
 
   private describeReferences(references: SourceReference[]): string {

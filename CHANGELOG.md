@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.7 (2026/10/10)
+
+- Add a copy button for whole LaTeX blocks. Pointing at a displayed formula,
+  diagram, listing, text environment, `\notetheorem`, or `\noteidea` outlines it
+  and shows the button; clicking copies the block's source and `path:lines`
+  reference without a text selection. Nested blocks get their own buttons.
+- Shorten blocks longer than `pdf-preview.blockCopy.maxLines` (default 25) to their
+  first and last lines around a `% ... N lines omitted ...` comment. Hide the
+  buttons with `pdf-preview.blockCopy.enabled`.
+- Locate blocks from SyncTeX boxes and glyph records. Ignore content TeX credits to
+  a block's first line from the preceding paragraph, page headers and footers, and
+  nodes recreated while a page is shipped out.
+- Refuse to copy a block whose source file was saved after the PDF was built.
+
 ## 1.6.6 (2026/10/10)
 
 - Fix Copy source and Go to source for single symbols in displayed matrices. The

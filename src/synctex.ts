@@ -207,7 +207,10 @@ export function parseSynctexOutput(output: string): SynctexLocation[] {
   return locations;
 }
 
-function displayPathFor(filePath: string, allowedRoots: string[]): string {
+export function displayPathFor(
+  filePath: string,
+  allowedRoots: string[],
+): string {
   const containingRoot = allowedRoots.find((root) =>
     isInsideRoot(filePath, root),
   );

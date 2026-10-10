@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as zlib from 'zlib';
 import type { PdfSourceProbe } from './synctex';
 
-const SYNCTEX_UNIT = 65_781.76;
+export const SYNCTEX_UNIT = 65_781.76;
 const MAX_COMPRESSED_BYTES = 64 * 1024 * 1024;
 const MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
 const MAX_QUERY_RESULTS = 12;
@@ -41,7 +41,7 @@ interface CachedIndex {
 
 const indexCache = new Map<string, CachedIndex>();
 
-function readSynctex(pathname: string): string {
+export function readSynctex(pathname: string): string {
   const stats = fs.statSync(pathname);
   if (stats.size > MAX_COMPRESSED_BYTES) {
     throw new Error(`SyncTeX data is too large to parse safely: ${pathname}`);

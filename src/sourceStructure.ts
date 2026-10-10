@@ -153,3 +153,379 @@ export function enclosingDisplay(
   }
   return best;
 }
+
+const blockDisplayEnvironments = new Set([
+  ...displayMathEnvironments,
+  'dmath',
+  'dgroup',
+]);
+const blockDiagramEnvironments = new Set([...diagramEnvironments, 'tikzcd']);
+const verbatimEnvironments = new Set([
+  'verbatim',
+  'Verbatim',
+  'lstlisting',
+  'minted',
+  'comment',
+  'filecontents',
+]);
+/** Layout wrappers. Blocks inside them get buttons; the wrapper itself adds
+ * nothing worth copying.
+ */
+const transparentEnvironments = new Set([
+  'document',
+  'center',
+  'flushleft',
+  'flushright',
+  'raggedright',
+  'raggedleft',
+  'minipage',
+  'multicols',
+  'scope',
+  'adjustbox',
+  'samepage',
+  'landscape',
+  'spacing',
+  'singlespace',
+  'onehalfspace',
+  'doublespace',
+  'tiny',
+  'scriptsize',
+  'footnotesize',
+  'small',
+  'normalsize',
+  'large',
+  'Large',
+]);
+
+/** Block macros and their number of mandatory brace arguments. */
+export const DEFAULT_BLOCK_MACROS: Readonly<Record<string, number>> = {
+  notetheorem: 3,
+  noteidea: 2,
+};
+
+export type SourceBlockKind =
+  'display' | 'diagram' | 'verbatim' | 'environment' | 'macro';
+
+/** A source unit typeset as one visual block, such as a displayed formula,
+ * a diagram, or an `exercise` environment. Offsets span from the opening
+ * delimiter to just after the closing one.
+ */
+export interface SourceBlock extends SourceLineRange {
+  kind: SourceBlockKind;
+  name: string;
+  startOffset: number;
+  endOffset: number;
+}
+
+interface OpenBlock {
+  name: string;
+  kind: SourceBlockKind | 'inline' | 'transparent';
+  start: number;
+  /** Nothing inside math, diagrams, or block macros is a separate block. */
+  leaf: boolean;
+  block: boolean;
+  /** Block macros close at the end of their last argument. */
+  end?: number;
+}
+
+/** End offset of a balanced `{...}` or `[...]` group starting at `offset`.
+ * Escaped delimiters and comments are skipped.
+ */
+function groupEnd(
+  source: string,
+  offset: number,
+  open: string,
+  close: string,
+): number | undefined {
+  let depth = 0;
+  for (let index = offset; index < source.length; index += 1) {
+    const character = source[index];
+    if (character === '\\') {
+      index += 1;
+    } else if (character === '%') {
+      const end = source.indexOf('\n', index);
+      if (end < 0) return undefined;
+      index = end;
+    } else if (character === open) {
+      depth += 1;
+    } else if (character === close) {
+      depth -= 1;
+      if (depth === 0) return index + 1;
+    }
+  }
+  return undefined;
+}
+
+function macroEnd(
+  source: string,
+  offset: number,
+  argumentCount: number,
+): number | undefined {
+  let index = offset;
+  for (let argument = 0; argument < argumentCount; argument += 1) {
+    while (/[ \t\r\n]/u.test(source[index] ?? '')) index += 1;
+    while (source[index] === '[') {
+      const end = groupEnd(source, index, '[', ']');
+      if (end === undefined) return undefined;
+      index = end;
+      while (/[ \t\r\n]/u.test(source[index] ?? '')) index += 1;
+    }
+    if (source[index] !== '{') return undefined;
+    const end = groupEnd(source, index, '{', '}');
+    if (end === undefined) return undefined;
+    index = end;
+  }
+  return index;
+}
+
+/** Every copyable block in a LaTeX source, ordered by position. Text
+ * environments are containers, so a formula inside an exercise is a block of
+ * its own. Displays, diagrams, and block macros are leaves: TeX typesets a
+ * macro's arguments only after reading all of them, so SyncTeX cannot place
+ * blocks inside them. Blocks before `\begin{document}` are ignored when the
+ * file has one.
+ */
+export function findSourceBlocks(
+  source: string,
+  macros: Readonly<Record<string, number>> = DEFAULT_BLOCK_MACROS,
+): SourceBlock[] {
+  const lineStarts = [0];
+  for (let index = 0; index < source.length; index += 1) {
+    if (source[index] === '\n') lineStarts.push(index + 1);
+  }
+  const lineAt = (offset: number): number => {
+    let low = 0;
+    let high = lineStarts.length - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (lineStarts[middle] <= offset) low = middle;
+      else high = middle - 1;
+    }
+    return low + 1;
+  };
+
+  const blocks: SourceBlock[] = [];
+  const stack: OpenBlock[] = [];
+  let inBody = !/^[^%\n]*\\begin\s*\{document\}/mu.test(source);
+  const findOpen = (predicate: (frame: OpenBlock) => boolean): number => {
+    for (let index = stack.length - 1; index >= 0; index -= 1) {
+      if (predicate(stack[index])) return index;
+    }
+    return -1;
+  };
+  // Closing a frame discards unclosed frames opened inside it.
+  const close = (index: number, end: number): void => {
+    const frame = stack[index];
+    stack.length = index;
+    if (
+      frame.block &&
+      frame.kind !== 'inline' &&
+      frame.kind !== 'transparent'
+    ) {
+      blocks.push({
+        kind: frame.kind,
+        name: frame.name,
+        startLine: lineAt(frame.start),
+        endLine: lineAt(Math.max(frame.start, end - 1)),
+        startOffset: frame.start,
+        endOffset: end,
+      });
+    }
+  };
+  const closeMacros = (offset: number): void => {
+    let index: number;
+    while (
+      (index = findOpen(
+        (frame) => frame.end !== undefined && frame.end <= offset,
+      )) >= 0
+    ) {
+      close(index, stack[index].end as number);
+    }
+  };
+
+  const tokens = /\\(?:[A-Za-z@]+|[^\r\n])|\$\$?|%|\r?\n[ \t]*(?=\r?\n)/gu;
+  let token: RegExpExecArray | null;
+  while ((token = tokens.exec(source))) {
+    closeMacros(token.index);
+    const value = token[0];
+    const start = token.index;
+    const canOpenBlock = inBody && !stack.some((frame) => frame.leaf);
+    if (value === '%') {
+      const end = source.indexOf('\n', tokens.lastIndex);
+      if (end < 0) break;
+      tokens.lastIndex = end;
+    } else if (value.startsWith('\n') || value.startsWith('\r')) {
+      // A blank line ends a paragraph, so unclosed inline math cannot
+      // continue past it and suppress every later block.
+      const index = findOpen((frame) => frame.kind === 'inline');
+      if (index >= 0) stack.length = index;
+    } else if (value === '\\verb') {
+      const delimiter = source[tokens.lastIndex];
+      const end = delimiter
+        ? source.indexOf(delimiter, tokens.lastIndex + 1)
+        : -1;
+      if (end >= 0) tokens.lastIndex = end + 1;
+    } else if (value === '\\[') {
+      stack.push({
+        name: value,
+        kind: 'display',
+        start,
+        leaf: true,
+        block: canOpenBlock,
+      });
+    } else if (value === '\\]') {
+      const index = findOpen((frame) => frame.name === '\\[');
+      if (index >= 0) close(index, tokens.lastIndex);
+    } else if (value === '\\(') {
+      stack.push({
+        name: value,
+        kind: 'inline',
+        start,
+        leaf: true,
+        block: false,
+      });
+    } else if (value === '\\)') {
+      const index = findOpen((frame) => frame.name === '\\(');
+      if (index >= 0) close(index, tokens.lastIndex);
+    } else if (value === '$$') {
+      const index = findOpen((frame) => frame.name === '$$');
+      if (index >= 0) close(index, tokens.lastIndex);
+      else
+        stack.push({
+          name: value,
+          kind: 'display',
+          start,
+          leaf: true,
+          block: canOpenBlock,
+        });
+    } else if (value === '$') {
+      if (stack[stack.length - 1]?.name === '$') close(stack.length - 1, 0);
+      else
+        stack.push({
+          name: value,
+          kind: 'inline',
+          start,
+          leaf: true,
+          block: false,
+        });
+    } else if (value === '\\begin' || value === '\\end') {
+      const argument = /^[ \t]*\{([A-Za-z@]+\*?)\}/u.exec(
+        source.slice(tokens.lastIndex, tokens.lastIndex + 128),
+      );
+      if (!argument) continue;
+      tokens.lastIndex += argument[0].length;
+      const name = argument[1];
+      const base = name.replace(/\*$/u, '');
+      if (value === '\\end') {
+        const index = findOpen(
+          (frame) => frame.name === name && frame.kind !== 'macro',
+        );
+        if (index >= 0) close(index, tokens.lastIndex);
+        continue;
+      }
+      if (base === 'document') inBody = true;
+      if (verbatimEnvironments.has(base)) {
+        const closing = `\\end{${name}}`;
+        const end = source.indexOf(closing, tokens.lastIndex);
+        if (end < 0) break;
+        tokens.lastIndex = end + closing.length;
+        if (canOpenBlock) {
+          blocks.push({
+            kind: 'verbatim',
+            name,
+            startLine: lineAt(start),
+            endLine: lineAt(tokens.lastIndex - 1),
+            startOffset: start,
+            endOffset: tokens.lastIndex,
+          });
+        }
+        continue;
+      }
+      const kind: OpenBlock['kind'] = blockDisplayEnvironments.has(base)
+        ? 'display'
+        : blockDiagramEnvironments.has(base)
+          ? 'diagram'
+          : base === 'math'
+            ? 'inline'
+            : transparentEnvironments.has(base)
+              ? 'transparent'
+              : 'environment';
+      stack.push({
+        name,
+        kind,
+        start,
+        leaf: kind === 'display' || kind === 'diagram' || kind === 'inline',
+        block: canOpenBlock,
+      });
+    } else if (
+      canOpenBlock &&
+      Object.prototype.hasOwnProperty.call(macros, value.slice(1))
+    ) {
+      const end = macroEnd(source, tokens.lastIndex, macros[value.slice(1)]);
+      if (end !== undefined) {
+        stack.push({
+          name: value.slice(1),
+          kind: 'macro',
+          start,
+          leaf: true,
+          block: true,
+          end,
+        });
+      }
+    }
+  }
+  closeMacros(source.length);
+  return blocks.sort(
+    (left, right) =>
+      left.startOffset - right.startOffset || right.endOffset - left.endOffset,
+  );
+}
+
+export interface SourceBlockExcerpt {
+  text: string;
+  startLine: number;
+  startColumn: number;
+  endLine: number;
+  endColumn: number;
+  omittedLines: number;
+}
+
+/** The block's source, starting at the beginning of its first line when only
+ * indentation precedes it. Blocks longer than `maxLines` keep their first and
+ * last lines around a comment saying how many lines were left out.
+ */
+export function sourceBlockExcerpt(
+  source: string,
+  block: SourceBlock,
+  maxLines: number,
+): SourceBlockExcerpt {
+  const lineStart = source.lastIndexOf('\n', block.startOffset - 1) + 1;
+  const start = /^[ \t]*$/u.test(source.slice(lineStart, block.startOffset))
+    ? lineStart
+    : block.startOffset;
+  const lines = source.slice(start, block.endOffset).split(/\r?\n/u);
+  const lastLineStart = source.lastIndexOf('\n', block.endOffset - 1) + 1;
+  const excerpt = {
+    startLine: block.startLine,
+    startColumn: start - lineStart,
+    endLine: block.endLine,
+    endColumn: block.endOffset - lastLineStart,
+    omittedLines: 0,
+  };
+  if (maxLines < 3 || lines.length <= maxLines) {
+    return { ...excerpt, text: lines.join('\n') };
+  }
+  const tail = Math.floor((maxLines - 1) / 2);
+  const head = maxLines - 1 - tail;
+  const omittedLines = lines.length - head - tail;
+  const indent = /^[ \t]*/u.exec(lines[head])?.[0] ?? '';
+  return {
+    ...excerpt,
+    omittedLines,
+    text: [
+      ...lines.slice(0, head),
+      `${indent}% ... ${omittedLines} lines omitted ...`,
+      ...lines.slice(lines.length - tail),
+    ].join('\n'),
+  };
+}
