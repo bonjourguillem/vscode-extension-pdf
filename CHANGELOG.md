@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.9 (2026/10/10)
+
+- Show LaTeX blocks only while Shift is held: all blocks on the visible pages are
+  outlined and the one under the pointer is highlighted. Shift+click copies it and
+  shows **Copied**. The hover button, the rest delay, and right-click copying are
+  removed; without Shift nothing is shown.
+- Add paragraphs and list items as blocks. A displayed formula belongs to the
+  paragraph around it. Paragraphs taller than about a third of the page body are
+  offered in parts: the text leading into each formula with that formula, and the
+  text after the last one. Lines holding only one command, such as a lecture
+  heading, separate paragraphs.
+- Place blocks by the SyncTeX boxes in which most glyphs come from the block's
+  lines, ignoring the few glyphs TeX credits to the line that ended a paragraph.
+
 ## 1.6.8 (2026/10/10)
 
 - Right-click a LaTeX block to copy it, without moving to its button. A small

@@ -8,8 +8,15 @@ import { readSynctex, SYNCTEX_UNIT, synctexPathForPdf } from './synctexIndex';
 const BLOCK_SOURCE_EXTENSIONS = new Set(['.tex', '.ltx', '.tikz']);
 const RECT_PADDING = 2;
 const MAX_BODY_SEARCH_DEPTH = 6;
-/** The largest statement box offered, as a fraction of the page body. */
-const MAX_STATEMENT_HEIGHT = 0.5;
+/** The tallest statement box and paragraph offered, as a fraction of the
+ * page body. Longer ones are not useful blocks to paste.
+ */
+const MAX_HEIGHT: Partial<Record<SourceBlock['kind'], number>> = {
+  statement: 0.5,
+  paragraph: 0.35,
+};
+/** Glyph counts are keyed by source file index and line. */
+const LINE_KEY = 2 ** 21;
 /** How far into the side margins block content may reach, in points. */
 const MARGIN_TOLERANCE = 24;
 
@@ -40,16 +47,17 @@ interface Extent {
 
 interface LocatedBlock {
   block: PdfSourceBlock;
+  sourceIndex: number;
   extents: Map<number, Extent>;
 }
 
 interface InputBlocks {
+  index: number;
   byLine: Map<number, LocatedBlock[]>;
 }
 
 interface PointRecord {
-  input: number;
-  line: number;
+  blocks: LocatedBlock[];
   extent: Extent;
 }
 
@@ -61,8 +69,9 @@ interface Container {
   height: number;
   depth: number;
   points: PointRecord[];
-  /** Source line span of the glyph records inside, per block source input. */
-  spans: Map<number, [number, number]>;
+  /** Glyph records inside, counted by source file and line. */
+  glyphs: Map<number, number>;
+  glyphCount: number;
 }
 
 const boxRecord =
@@ -193,6 +202,7 @@ export function locatePdfSourceBlocks(
   const inputNames = new Map<number, string>();
   const inputs = new Map<number, InputBlocks | null>();
   const sources = new Map<string, InputBlocks>();
+  const sourceList: InputBlocks[] = [];
   const located: LocatedBlock[] = [];
   const inputBlocks = (input: number): InputBlocks | null => {
     const known = inputs.get(input);
@@ -210,9 +220,11 @@ export function locatePdfSourceBlocks(
           const source = fs.readFileSync(filePath, 'utf8');
           const displayPath = displayPathFor(filePath, realRoots);
           const byLine = new Map<number, LocatedBlock[]>();
+          const index = sourceList.length;
           for (const block of findSourceBlocks(source)) {
             const entry: LocatedBlock = {
               block: { ...block, filePath, displayPath, rects: [] },
+              sourceIndex: index,
               extents: new Map(),
             };
             located.push(entry);
@@ -222,8 +234,9 @@ export function locatePdfSourceBlocks(
               byLine.set(line, list);
             }
           }
-          result = { byLine };
+          result = { index, byLine };
           sources.set(filePath, result);
+          sourceList.push(result);
         } catch {
           result = null;
         }
@@ -262,17 +275,40 @@ export function locatePdfSourceBlocks(
     }
     entry.extents.set(page, union(entry.extents.get(page), extent));
   };
-  const within = (
-    span: [number, number] | undefined,
-    block: SourceBlock,
-  ): boolean =>
-    !span || (block.startLine <= span[0] && span[1] <= block.endLine);
   const finish = (container: Container): void => {
-    for (const point of container.points) {
-      for (const entry of blocksAt(point.input, point.line)) {
-        if (within(container.spans.get(point.input), entry.block)) {
-          add(entry, point.extent);
+    // A box belongs to a block when most of its glyphs come from the block's
+    // lines. TeX credits a few glyphs to the line being read when it breaks
+    // a paragraph into lines. So glyphs on the line just after the block are
+    // neutral, and so are glyphs on its first line in a box that continues
+    // earlier lines: the end of the preceding paragraph.
+    const memo = new Map<LocatedBlock, boolean>();
+    const belongs = (entry: LocatedBlock): boolean => {
+      if (container.glyphCount === 0) return true;
+      let known = memo.get(entry);
+      if (known === undefined) {
+        const { startLine, endLine } = entry.block;
+        const base = entry.sourceIndex * LINE_KEY;
+        const continues = [...container.glyphs.keys()].some(
+          (key) => key >= base && key < base + startLine,
+        );
+        let inside = 0;
+        let outside = 0;
+        for (const [key, count] of container.glyphs) {
+          const line = key - base;
+          if (line < 0 || line >= LINE_KEY) outside += count;
+          else if (line === endLine + 1 || (continues && line === startLine)) {
+            continue;
+          } else if (startLine <= line && line <= endLine) inside += count;
+          else outside += count;
         }
+        known = inside > outside;
+        memo.set(entry, known);
+      }
+      return known;
+    };
+    for (const point of container.points) {
+      for (const entry of point.blocks) {
+        if (belongs(entry)) add(entry, point.extent);
       }
     }
     const { extent } = container;
@@ -283,32 +319,47 @@ export function locatePdfSourceBlocks(
       extent.right > extent.left &&
       extent.bottom > extent.top
     ) {
-      if (container.spans.size === 0) {
+      if (container.glyphCount === 0) {
         // An empty box, such as a TikZ picture without text, is packaged
         // at the block's closing line. Its first line may also carry the
         // box ending the preceding paragraph.
         for (const entry of blocksAt(container.input, container.line)) {
-          if (entry.block.startLine !== container.line)
+          if (entry.block.startLine !== container.line) {
             add(entry, extent, true);
+          }
         }
-      } else if (container.spans.size === 1) {
-        const [[input, span]] = [...container.spans];
-        for (const entry of blocksAt(input, span[0])) {
-          if (within(span, entry.block)) add(entry, extent, true);
+      } else {
+        // A block holding most of the glyphs holds the median one.
+        const keys = [...container.glyphs.keys()].sort((a, b) => a - b);
+        let seen = 0;
+        let median = keys[0];
+        for (const key of keys) {
+          seen += container.glyphs.get(key) ?? 0;
+          median = key;
+          if (seen * 2 >= container.glyphCount) break;
+        }
+        const index = Math.floor(median / LINE_KEY);
+        const line = median % LINE_KEY;
+        // The median glyph may sit on the neutral line after the block.
+        const byLine = sourceList[index]?.byLine;
+        const candidates = new Set([
+          ...(byLine?.get(line) ?? []),
+          ...(byLine?.get(line - 1) ?? []),
+        ]);
+        for (const entry of candidates) {
+          if (belongs(entry)) add(entry, extent, true);
         }
       }
     }
     const parent = stack[stack.length - 1];
     if (!parent) return;
-    for (const [input, [first, last]] of container.spans) {
-      const span = parent.spans.get(input);
-      parent.spans.set(
-        input,
-        span
-          ? [Math.min(span[0], first), Math.max(span[1], last)]
-          : [first, last],
-      );
-    }
+    // Merge the smaller glyph table into the larger one.
+    let [into, from] = [parent.glyphs, container.glyphs];
+    if (into.size < from.size) [into, from] = [from, into];
+    for (const [key, count] of from)
+      into.set(key, (into.get(key) ?? 0) + count);
+    parent.glyphs = into;
+    parent.glyphCount += container.glyphCount;
   };
   const containerFor = (match: RegExpExecArray): Container => {
     const x = Number(match[4]) / SYNCTEX_UNIT + xOffset;
@@ -333,7 +384,8 @@ export function locatePdfSourceBlocks(
       height,
       depth,
       points: [],
-      spans: new Map(),
+      glyphs: new Map(),
+      glyphCount: 0,
     };
   };
 
@@ -374,7 +426,8 @@ export function locatePdfSourceBlocks(
       if (!match || !parent) continue;
       const input = Number(match[2]);
       const sourceLine = Number(match[3]);
-      if (!inputBlocks(input)) continue;
+      const sourceBlocks = inputBlocks(input);
+      if (!sourceBlocks) continue;
       // Nodes recreated while the page is shipped out carry the line being
       // read at that moment, often the end of a display or of a breakable
       // box, and appear all over the page. Keep them only in boxes that
@@ -388,13 +441,9 @@ export function locatePdfSourceBlocks(
       }
       // Glue is often credited to the line where its list was packaged.
       if (match[1] === 'x') {
-        const span = parent.spans.get(input);
-        parent.spans.set(
-          input,
-          span
-            ? [Math.min(span[0], sourceLine), Math.max(span[1], sourceLine)]
-            : [sourceLine, sourceLine],
-        );
+        const key = sourceBlocks.index * LINE_KEY + sourceLine;
+        parent.glyphs.set(key, (parent.glyphs.get(key) ?? 0) + 1);
+        parent.glyphCount += 1;
       }
       const x = Number(match[4]) / SYNCTEX_UNIT + xOffset;
       const y = Number(match[5]) / SYNCTEX_UNIT + yOffset;
@@ -420,9 +469,8 @@ export function locatePdfSourceBlocks(
           bottom: y + parent.depth,
         };
       }
-      if (extent && blocksAt(input, sourceLine).length > 0) {
-        parent.points.push({ input, line: sourceLine, extent });
-      }
+      const blocks = sourceBlocks.byLine.get(sourceLine);
+      if (extent && blocks) parent.points.push({ blocks, extent });
     }
   }
 
@@ -438,17 +486,29 @@ export function locatePdfSourceBlocks(
         bottom: round(extent.bottom + RECT_PADDING),
       }));
     if (block.rects.length === 0) continue;
-    // A statement box holding a long solution or proof is not a block.
+    const maxHeight = MAX_HEIGHT[block.kind];
+    const height = block.rects.reduce(
+      (total, rect) => total + rect.bottom - rect.top,
+      0,
+    );
     if (
-      block.kind === 'statement' &&
-      (block.rects.length > 1 ||
-        (body &&
-          block.rects[0].bottom - block.rects[0].top >
-            MAX_STATEMENT_HEIGHT * (body.extent.bottom - body.extent.top)))
+      maxHeight !== undefined &&
+      body &&
+      height > maxHeight * (body.extent.bottom - body.extent.top)
     ) {
       continue;
     }
     result.push(block);
   }
-  return result;
+  // Offer the parts of a paragraph only when the paragraph is too long.
+  const offered = new Set(
+    result
+      .filter((block) => block.within === undefined)
+      .map((block) => `${block.filePath}\0${block.startOffset}`),
+  );
+  return result.filter(
+    (block) =>
+      block.within === undefined ||
+      !offered.has(`${block.filePath}\0${block.within}`),
+  );
 }

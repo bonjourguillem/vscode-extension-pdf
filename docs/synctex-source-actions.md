@@ -38,15 +38,15 @@ environment, point navigation opens a labeled approximate source location.
 
 ## Copying a whole block
 
-Rest the pointer on a displayed formula, diagram, table, or statement box in the PDF.
-A faint dashed outline marks the block and a copy button appears beside its top-right
-corner. Click it, or right-click anywhere on the block, to copy the block's complete
-source followed by its `path:start-end` reference, without selecting anything. A small
-**Copied** confirms it. The button's tooltip names the file and lines. Nothing appears
-while the pointer moves or the PDF scrolls, so reading stays undisturbed. Right-clicking
-outside a block keeps its usual behavior.
+Hold <kbd>Shift</kbd> over the PDF to outline every block on the visible pages; the
+block under the pointer is highlighted. <kbd>Shift</kbd>+click copies it: the block's
+complete source followed by its `path:start-end` reference, without selecting
+anything. A small **Copied** appears beside the pointer. Without Shift nothing is
+shown, and Shift pressed together with another key, as in
+<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>, does not show blocks. A Shift+click
+outside every block extends the text selection as usual.
 
-A block is a self-contained unit worth pasting on its own:
+A block is a small, self-contained unit worth pasting on its own:
 
 - displayed math: `\[...\]`, `$$...$$`, `equation`, `align`, `gather`, `multline`,
   `flalign`, `alignat`, `eqnarray` (starred or not);
@@ -55,36 +55,40 @@ A block is a self-contained unit worth pasting on its own:
 - listings: `lstlisting`, `verbatim`, `minted`, `algorithmic`;
 - statement boxes: `\notetheorem{...}{...}{...}`, `\noteidea{...}{...}`, and the
   environments `exercise`, `theorem`, `lemma`, `proposition`, `corollary`,
-  `definition`, `claim`, and `conjecture`.
+  `definition`, `claim`, and `conjecture`;
+- paragraphs and list items, as TeX sets them: a displayed formula belongs to the
+  paragraph around it.
 
-A statement environment is offered only when it fits on one page in at most half
-of the page body; an exercise box that also holds a long solution is not. Proofs
-(`proofsteps`), lists, `solution`, `figure`, and every other environment are not
-blocks, but the blocks inside them are.
+Statement boxes taller than half of the page body, such as an exercise holding a
+long solution, are not offered; nor are paragraphs taller than about a third of it.
+A long paragraph with formulas is offered in parts instead: the text leading into
+each formula together with that formula, and the text after the last one. Proofs,
+lists, `solution`, `figure`, and other environments are not blocks themselves, but
+their paragraphs, items, and formulas are. Headings and lines holding only one
+command, such as `\lecture{1}{}{Title}{}`, separate paragraphs and are not blocks.
 
-Blocks nest only inside statement environments: pointing at a formula inside an
-exercise offers the formula, and pointing at the exercise's text offers the whole
-exercise. A right-click copies the block the button would offer, and the button
-stays with its block while the pointer moves to it. Nothing inside a formula,
-diagram, table, listing, `\notetheorem`, or `\noteidea` is offered separately. TeX
-typesets a macro's arguments only after reading all of them, so SyncTeX credits
-everything inside them to the macro's last line.
+Blocks nest: Shift+click on a formula copies the formula, and on the text around
+it copies the paragraph. Nothing inside a formula, diagram, table, listing,
+`\notetheorem`, or `\noteidea` is offered separately. TeX typesets a macro's
+arguments only after reading all of them, so SyncTeX credits everything inside
+them to the macro's last line.
 
 Blocks longer than `pdf-preview.blockCopy.maxLines` (default 25) keep their first
 and last lines, 12 each by default, joined by a comment such as
 `% ... 18 lines omitted ...`. The reference still names the full line range. Set
 the limit to `0` to copy every line, or set `pdf-preview.blockCopy.enabled` to
-`false` to hide the buttons.
+`false` to turn block copying off.
 
 The copy is refused, leaving the clipboard unchanged, when the block's file was
 saved after the PDF was built. Recompile first. Unsaved editor changes do not
 matter: the saved file is what the PDF shows.
 
 The extension finds the blocks in every `.tex` input recorded by SyncTeX inside the
-open workspace. It places them using the SyncTeX boxes and glyph records credited to
-their lines, ignoring the end of the preceding paragraph, page headers and footers,
-and nodes recreated while a page is shipped out. A block without typeset content,
-such as one excluded by a conditional, gets no button.
+open workspace. It places each block using the SyncTeX boxes in which most glyphs
+come from the block's lines. It ignores page headers and footers, nodes recreated
+while a page is shipped out, and the few glyphs TeX credits to the line being read
+when it breaks a paragraph into lines. A block without typeset content, such as
+one excluded by a conditional, is not offered.
 
 ## Recompilation and outdated PDFs
 

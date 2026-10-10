@@ -211,17 +211,26 @@ export const DEFAULT_BLOCK_MACROS: Readonly<Record<string, number>> = {
 };
 
 export type SourceBlockKind =
-  'display' | 'diagram' | 'table' | 'listing' | 'statement' | 'macro';
+  | 'display'
+  | 'diagram'
+  | 'table'
+  | 'listing'
+  | 'statement'
+  | 'macro'
+  | 'paragraph';
 
 /** A source unit typeset as one self-contained visual block: a displayed
- * formula, diagram, table, listing, or statement box such as an `exercise`.
- * Offsets span from the opening delimiter to just after the closing one.
+ * formula, diagram, table, listing, statement box such as an `exercise`, or a
+ * paragraph or list item. Offsets span from the opening delimiter, or a
+ * paragraph's first character, to just after the end.
  */
 export interface SourceBlock extends SourceLineRange {
   kind: SourceBlockKind;
   name: string;
   startOffset: number;
   endOffset: number;
+  /** For a `part` of a paragraph, the paragraph's start offset. */
+  within?: number;
 }
 
 interface OpenBlock {
@@ -318,6 +327,8 @@ export function findSourceBlocks(
   const blocks: SourceBlock[] = [];
   const stack: OpenBlock[] = [];
   let inBody = !/^[^%\n]*\\begin\s*\{document\}/mu.test(source);
+  let bodyStartLine = 0;
+  const skipped: SourceLineRange[] = [];
   const findOpen = (predicate: (frame: OpenBlock) => boolean): number => {
     for (let index = stack.length - 1; index >= 0; index -= 1) {
       if (predicate(stack[index])) return index;
@@ -430,7 +441,10 @@ export function findSourceBlocks(
         if (index >= 0) close(index, tokens.lastIndex);
         continue;
       }
-      if (base === 'document') inBody = true;
+      if (base === 'document') {
+        inBody = true;
+        bodyStartLine = lineAt(start);
+      }
       if (verbatimEnvironments.has(base)) {
         const closing = `\\end{${name}}`;
         const end = source.indexOf(closing, tokens.lastIndex);
@@ -444,6 +458,11 @@ export function findSourceBlocks(
             endLine: lineAt(tokens.lastIndex - 1),
             startOffset: start,
             endOffset: tokens.lastIndex,
+          });
+        } else {
+          skipped.push({
+            startLine: lineAt(start),
+            endLine: lineAt(tokens.lastIndex - 1),
           });
         }
         continue;
@@ -486,10 +505,156 @@ export function findSourceBlocks(
     }
   }
   closeMacros(source.length);
+  blocks.push(
+    ...findParagraphs(source, lineStarts, blocks, skipped, bodyStartLine),
+  );
   return blocks.sort(
     (left, right) =>
       left.startOffset - right.startOffset || right.endOffset - left.endOffset,
   );
+}
+
+/** Lines that end a paragraph and belong to none: headings, environment
+ * boundaries, and vertical spacing.
+ */
+const paragraphBreak = new RegExp(
+  String.raw`^\s*(?:\\(?:begin|end)\s*\{|\\(?:part|chapter|section|subsection|subsubsection|paragraph|subparagraph|notehead|proofstep|caption|captionof|maketitle|tableofcontents|newpage|clearpage|pagebreak|par|bigskip|medskip|smallskip|vspace|vskip|item)\b)`,
+  'u',
+);
+/** A line holding only one command and its arguments, such as
+ * `\lecture{1}{}{Title}{}`, typesets a heading or an entry, not prose.
+ * Formatted text such as `\textbf{...}` is prose.
+ */
+const commandOnly =
+  /^\s*\\(?!(?:text[a-z]*|emph|underline|href|url|mbox)\b)[A-Za-z@]+\*?(?:\s*(?:\[[^\]\n]*\]|\{(?:[^{}\n]|\{[^{}\n]*\})*\}))+\s*(?:%.*)?$/u;
+/** Lines that neither start nor end a paragraph. */
+const paragraphIgnorable = /^\s*(?:%.*|\\label\{[^{}]*\}\s*(?:%.*)?)$/u;
+
+/** Paragraphs and list items between blank lines, headings, and environment
+ * boundaries, as TeX would set them. A displayed formula belongs to the
+ * paragraph around it; other blocks, such as diagrams, separate paragraphs.
+ * A paragraph that is only one block, or has no words, is not offered.
+ */
+function findParagraphs(
+  source: string,
+  lineStarts: readonly number[],
+  blocks: readonly SourceBlock[],
+  skipped: readonly SourceLineRange[],
+  bodyStartLine: number,
+): SourceBlock[] {
+  const lines = source.split('\n');
+  // 0: ordinary, 1: inside a displayed formula, 2: separator.
+  const role = new Uint8Array(lines.length + 2);
+  for (const block of blocks) {
+    if (block.kind === 'statement') continue;
+    for (let line = block.startLine; line <= block.endLine; line += 1) {
+      role[line] = block.kind === 'display' ? Math.max(role[line], 1) : 2;
+    }
+  }
+  for (const range of skipped) {
+    for (let line = range.startLine; line <= range.endLine; line += 1) {
+      role[line] = 2;
+    }
+  }
+  const paragraphs: SourceBlock[] = [];
+  const displays = blocks.filter((block) => block.kind === 'display');
+  const hasWords = (from: number, to: number): boolean =>
+    /[A-Za-z]{2}/u.test(
+      source
+        .slice(from, to)
+        .replace(/(^|[^\\])%.*$/gmu, '$1')
+        .replace(/\\(?:label|ref|eqref|cite)\{[^{}]*\}/gu, '')
+        .replace(/\\[A-Za-z@]+/gu, ''),
+    );
+  const lineAt = (offset: number): number => {
+    let line = 1;
+    while (line < lineStarts.length && lineStarts[line] <= offset) line += 1;
+    return line;
+  };
+  const textStart = (line: number): number =>
+    lineStarts[line - 1] + (/^[ \t]*/u.exec(lines[line - 1])?.[0].length ?? 0);
+  let first = 0;
+  let last = 0;
+  const finish = (): void => {
+    if (first === 0) return;
+    const startOffset = textStart(first);
+    const endOffset =
+      lineStarts[last - 1] + lines[last - 1].replace(/\s+$/u, '').length;
+    first = 0;
+    const covered = blocks.some(
+      (block) =>
+        block.kind !== 'statement' &&
+        block.startOffset <= startOffset &&
+        endOffset <= block.endOffset,
+    );
+    if (covered || !hasWords(startOffset, endOffset)) return;
+    const paragraph: SourceBlock = {
+      kind: 'paragraph',
+      name: /^\s*\\item\b/u.test(source.slice(startOffset, endOffset))
+        ? 'item'
+        : 'paragraph',
+      startLine: lineAt(startOffset),
+      endLine: lineAt(endOffset - 1),
+      startOffset,
+      endOffset,
+    };
+    paragraphs.push(paragraph);
+    // Parts of a paragraph with formulas: the text leading into each
+    // formula together with it, and the text after the last one. They are
+    // offered when the whole paragraph is too long.
+    let partStart = startOffset;
+    const parts: SourceBlock[] = [];
+    const addPart = (to: number): void => {
+      if (hasWords(partStart, to)) {
+        parts.push({
+          kind: 'paragraph',
+          name: 'part',
+          startLine: lineAt(partStart),
+          endLine: lineAt(to - 1),
+          startOffset: partStart,
+          endOffset: to,
+          within: startOffset,
+        });
+      }
+    };
+    for (const display of displays) {
+      if (display.startOffset < partStart || display.endOffset > endOffset) {
+        continue;
+      }
+      if (hasWords(partStart, display.startOffset)) addPart(display.endOffset);
+      partStart =
+        display.endLine < lines.length
+          ? textStart(display.endLine + 1)
+          : endOffset;
+    }
+    if (parts.length > 0 && partStart < endOffset) addPart(endOffset);
+    if (parts.length > 1) paragraphs.push(...parts);
+  };
+  for (let line = bodyStartLine + 1; line <= lines.length; line += 1) {
+    const text = lines[line - 1];
+    if (role[line] === 1) {
+      if (first === 0) first = line;
+      last = line;
+    } else if (role[line] === 2 || /^\s*$/u.test(text)) {
+      finish();
+    } else if (paragraphIgnorable.test(text)) {
+      continue;
+    } else if (commandOnly.test(text) && !/^\s*\\item\b/u.test(text)) {
+      finish();
+    } else if (paragraphBreak.test(text)) {
+      finish();
+      // A list item starts a paragraph of its own.
+      if (/^\s*\\item\b/u.test(text)) {
+        first = line;
+        last = line;
+      }
+    } else {
+      if (first === 0) first = line;
+      last = line;
+    }
+  }
+  finish();
+  return paragraphs;
 }
 
 export interface SourceBlockExcerpt {

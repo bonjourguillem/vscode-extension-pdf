@@ -219,70 +219,30 @@ body {
   mask-image: url(web/images/toolbarButton-build.svg);
 }
 
-/* Copy button for the LaTeX block under the pointer. Kept faint so that
-   reading is undisturbed. */
-@keyframes latexBlockFadeIn {
-  from {
-    opacity: 0;
-  }
-}
-
-#latexBlockOutline {
+/* While Shift is held, LaTeX blocks are outlined; the one under the pointer
+   is highlighted and Shift+click copies it. */
+#latexBlockLayer {
   position: fixed;
   z-index: 9998;
   display: none;
-  box-sizing: border-box;
-  border: 1px dashed rgba(66, 133, 244, 0.38);
-  border-radius: 3px;
+  overflow: hidden;
   pointer-events: none;
 }
 
-#latexBlockOutline.visible,
-#latexBlockCopy.visible,
-#latexBlockStatus.visible {
+#latexBlockLayer.visible {
   display: block;
-  animation: latexBlockFadeIn 150ms ease-out;
 }
 
-#latexBlockCopy {
-  position: fixed;
-  z-index: 9999;
-  display: none;
-  box-sizing: border-box;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 1px solid rgba(127, 127, 127, 0.35);
-  border-radius: 4px;
-  color: var(--main-color);
-  background: var(--body-bg-color);
-  opacity: 0.65;
-  cursor: pointer;
-}
-
-#latexBlockCopy::before {
-  content: "";
+.latexBlockRegion {
   position: absolute;
-  inset: 4px;
-  background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'%3E%3Crect x='5.5' y='5.5' width='8.5' height='8.5' rx='1.5'/%3E%3Cpath d='M10.5 3.5v-.5a1 1 0 0 0-1-1h-6.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'%3E%3Crect x='5.5' y='5.5' width='8.5' height='8.5' rx='1.5'/%3E%3Cpath d='M10.5 3.5v-.5a1 1 0 0 0-1-1h-6.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  box-sizing: border-box;
+  border: 1px dashed rgba(66, 133, 244, 0.35);
+  border-radius: 3px;
 }
 
-#latexBlockCopy.copied::before {
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.2 3.2 6.8-7.4'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.2 3.2 6.8-7.4'/%3E%3C/svg%3E");
-}
-
-#latexBlockCopy:hover,
-#latexBlockCopy:focus-visible,
-#latexBlockCopy.copied {
-  opacity: 1;
-  background: rgba(127, 127, 127, 0.15);
-}
-
-#latexBlockCopy.busy {
-  cursor: progress;
+.latexBlockRegion.current {
+  border: 1.5px solid rgba(66, 133, 244, 0.85);
+  background: rgba(66, 133, 244, 0.07);
 }
 
 #latexBlockStatus {
@@ -300,6 +260,10 @@ body {
   font: 11px/1.4 system-ui, sans-serif;
   overflow-wrap: anywhere;
   pointer-events: none;
+}
+
+#latexBlockStatus.visible {
+  display: block;
 }
 
 #latexBlockStatus.error {

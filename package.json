@@ -2,7 +2,7 @@
   "name": "pdf-local",
   "displayName": "vscode-pdf (local sidebar fix)",
   "description": "Display pdf file in VSCode.",
-  "version": "1.6.8",
+  "version": "1.6.9",
   "publisher": "guillemmassague",
   "engines": {
     "vscode": "^1.134.0"
@@ -108,12 +108,12 @@
           "default": ""
         },
         "pdf-preview.blockCopy.enabled": {
-          "markdownDescription": "Show a copy button beside LaTeX blocks (displayed formulas, diagrams, tables, listings, `\\notetheorem`, `\\noteidea`, and statement environments such as `exercise`) when the pointer rests on them. The button, or a right-click on the block, copies the block's source followed by its `path:lines` reference. Requires SyncTeX data beside the PDF.",
+          "markdownDescription": "While Shift is held, outline LaTeX blocks (displayed formulas, diagrams, tables, listings, `\\notetheorem`, `\\noteidea`, statement environments such as `exercise`, paragraphs, and list items). Shift+click copies the block under the pointer with its `path:lines` reference. Requires SyncTeX data beside the PDF.",
           "type": "boolean",
           "default": true
         },
         "pdf-preview.blockCopy.maxLines": {
-          "markdownDescription": "Maximum number of source lines copied by a block's copy button. Longer blocks keep their first and last lines around a `% ... N lines omitted ...` comment; the reference still names the full line range. `0` copies every line.",
+          "markdownDescription": "Maximum number of source lines copied by Shift+clicking a block. Longer blocks keep their first and last lines around a `% ... N lines omitted ...` comment; the reference still names the full line range. `0` copies every line.",
           "type": "integer",
           "default": 25,
           "minimum": 0

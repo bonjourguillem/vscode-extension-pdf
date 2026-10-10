@@ -301,7 +301,7 @@ function fixturePdf(pageCount, revision) {
     await page.evaluate(message => window.postMessage(message), sourceBlocks);
     await page.evaluate(() => { PDFViewerApplication.pdfViewer.currentPageNumber = 2; });
     await page.waitForTimeout(300);
-    // Hover the drawn path's corner; no text is needed.
+    // Point at the drawn path's corner; no text is needed.
     const corner = await page.evaluate(() => {
       const pageView = PDFViewerApplication.pdfViewer.getPageView(1);
       const box = pageView.div.querySelector('.canvasWrapper').getBoundingClientRect();
@@ -309,53 +309,45 @@ function fixturePdf(pageCount, revision) {
       return { x: box.left + x, y: box.top + y };
     });
     await page.mouse.move(corner.x, corner.y, { steps: 3 });
-    await page.locator('#latexBlockCopy').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#latexBlockCopy').getAttribute('title'), 'Copy LaTeX source (or right-click the block): fixture.tex:3-5');
-    const outline = await page.locator('#latexBlockOutline').boundingBox();
-    assert.ok(outline.x < corner.x && corner.x < outline.x + outline.width, JSON.stringify({ outline, corner }));
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator('#latexBlockLayer').isVisible(), false, 'Blocks must stay hidden without Shift');
+    await page.keyboard.down('Shift');
+    await page.locator('.latexBlockRegion.current').waitFor();
+    const region = await page.locator('.latexBlockRegion.current').boundingBox();
+    assert.ok(region.x < corner.x && corner.x < region.x + region.width, JSON.stringify({ region, corner }));
     fs.writeFileSync(path.join(fixtureRoot, 'fixture.pdf'), fixturePdf(5, 1));
-    const copyButton = await page.locator('#latexBlockCopy').boundingBox();
-    await page.mouse.move(copyButton.x + 11, copyButton.y + 11, { steps: 5 });
-    await page.mouse.click(copyButton.x + 11, copyButton.y + 11);
+    await page.evaluate(() => { window.getSelection().removeAllRanges(); });
+    await page.mouse.click(corner.x, corner.y);
     await page.waitForFunction(() => receivedMessages.at(-1)?.type === 'source-block-result');
     assert.equal(await page.evaluate(() => receivedMessages.at(-1).message), 'Copied');
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()),
       sourceText.split('\n').slice(2).join('\n') + '\nfixture.tex:3-5');
-    await page.locator('#latexBlockCopy.copied').waitFor();
-    console.log('PASS hovering a diagram shows a block button that copies its source and path');
+    const copiedStatus = await page.locator('#latexBlockStatus').boundingBox();
+    assert.ok(Math.abs(copiedStatus.x - corner.x - 12) < 2 && Math.abs(copiedStatus.y - corner.y - 12) < 2,
+      JSON.stringify({ copiedStatus, corner }));
+    assert.equal(await page.evaluate(() => window.getSelection().isCollapsed), true);
+    console.log('PASS holding Shift outlines blocks; Shift+click copies a diagram source and path');
 
     const newer = new Date(Date.now() + 5000);
     fs.utimesSync(fixtureSource, newer, newer);
     await page.evaluate(() => navigator.clipboard.writeText('unchanged'));
-    await page.waitForTimeout(1900);
-    await page.mouse.click(copyButton.x + 11, copyButton.y + 11);
+    await page.mouse.click(corner.x, corner.y);
     await page.waitForFunction(() => receivedMessages.at(-1)?.type === 'source-block-result' && !receivedMessages.at(-1).ok);
     assert.match(await page.evaluate(() => receivedMessages.at(-1).message), /^Recompile the document ! fixture\.tex changed/);
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'unchanged');
     fs.writeFileSync(path.join(fixtureRoot, 'fixture.pdf'), fixturePdf(5, 1));
     fs.utimesSync(path.join(fixtureRoot, 'fixture.pdf'), new Date(Date.now() + 10000), new Date(Date.now() + 10000));
-    await page.mouse.move(10, 10);
     console.log('PASS a block whose source is newer than the PDF is not copied');
 
-    await page.evaluate(() => navigator.clipboard.writeText('before right-click'));
-    const resultCount = await page.evaluate(() => receivedMessages.length);
-    await page.mouse.click(corner.x, corner.y, { button: 'right' });
-    await page.waitForFunction(count => receivedMessages.length === count + 1, resultCount);
-    assert.equal(await page.evaluate(() => receivedMessages.at(-1).message), 'Copied');
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()),
-      sourceText.split('\n').slice(2).join('\n') + '\nfixture.tex:3-5');
-    const copiedStatus = await page.locator('#latexBlockStatus').boundingBox();
-    assert.ok(Math.abs(copiedStatus.x - corner.x - 10) < 2 && Math.abs(copiedStatus.y - corner.y - 10) < 2,
-      JSON.stringify({ copiedStatus, corner }));
-    assert.equal(await page.locator('#latexBlockStatus').textContent(), 'Copied');
-    const contextMenuAllowed = point => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)
-      .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y })), point);
-    assert.equal(await contextMenuAllowed(corner), false, 'A right-click on a block must not open a menu');
-    await page.waitForFunction(count => receivedMessages.length === count + 2, resultCount);
-    assert.equal(await contextMenuAllowed({ x: corner.x - 150, y: corner.y }), true,
-      'A right-click outside blocks keeps its default behavior');
+    await page.keyboard.up('Shift');
+    await page.waitForFunction(() => !document.getElementById('latexBlockLayer').classList.contains('visible'));
+    const copyRequests = await page.evaluate(() => sentMessages.filter(message => message.type === 'copy-source-block').length);
+    await page.mouse.click(corner.x, corner.y);
+    await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => sentMessages.filter(message => message.type === 'copy-source-block').length), copyRequests,
+      'A click without Shift must not copy a block');
     await page.mouse.move(10, 10);
-    console.log('PASS right-clicking a block copies it and says Copied beside the pointer');
+    console.log('PASS releasing Shift hides the blocks; a plain click copies nothing');
 
     await page.evaluate(() => {
       const viewer = PDFViewerApplication.pdfViewer;

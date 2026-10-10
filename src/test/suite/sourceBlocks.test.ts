@@ -1,13 +1,23 @@
 import * as assert from 'assert';
-import { findSourceBlocks, sourceBlockExcerpt } from '../../sourceStructure';
+import {
+  findSourceBlocks,
+  SourceBlock,
+  sourceBlockExcerpt,
+} from '../../sourceStructure';
 
-function summary(source: string): [string, number, number][] {
-  return findSourceBlocks(source).map((block) => [
-    block.name,
-    block.startLine,
-    block.endLine,
-  ]);
+function summary(
+  source: string,
+  paragraphs = false,
+): [string, number, number][] {
+  return findSourceBlocks(source)
+    .filter((block) => paragraphs === (block.kind === 'paragraph'))
+    .map((block) => [block.name, block.startLine, block.endLine]);
 }
+
+const display = (source: string): SourceBlock =>
+  findSourceBlocks(source).find(
+    (block) => block.kind === 'display',
+  ) as SourceBlock;
 
 suite('Source blocks', () => {
   test('treats a displayed formula as one block, whatever it contains', () => {
@@ -97,6 +107,69 @@ a\\[2pt] b \$ c \verb|\[| d
     assert.deepStrictEqual(summary(source), [['lstlisting', 6, 8]]);
   });
 
+  test('finds paragraphs and list items as TeX sets them', () => {
+    const source = String.raw`\notehead{Idea}
+\label{idea}
+First paragraph line one
+continues here
+\[
+a=b
+\]
+and ends.
+
+Second paragraph.
+\begin{itemize}
+  \item First item
+  spans two lines.
+  \item Second item.
+\end{itemize}
+\begin{center}
+\begin{tikzpicture}
+\node {x};
+\end{tikzpicture}
+\end{center}
+% comment only
+
+\[x\]
+
+\textbf{Bold lead.} Text.`;
+    assert.deepStrictEqual(summary(source, true), [
+      ['paragraph', 3, 8],
+      ['part', 3, 7],
+      ['part', 8, 8],
+      ['paragraph', 10, 10],
+      ['item', 12, 13],
+      ['item', 14, 14],
+      ['paragraph', 25, 25],
+    ]);
+    const paragraph = findSourceBlocks(source)[0];
+    assert.strictEqual(
+      sourceBlockExcerpt(source, paragraph, 25).text,
+      'First paragraph line one\ncontinues here\n\\[\na=b\n\\]\nand ends.',
+    );
+  });
+
+  test('splits a paragraph with formulas into parts', () => {
+    const source = String.raw`Intro text leads to
+\[a\]
+then more text before
+\[b\]
+and a tail.`;
+    assert.deepStrictEqual(summary(source, true), [
+      ['paragraph', 1, 5],
+      ['part', 1, 2],
+      ['part', 3, 4],
+      ['part', 5, 5],
+    ]);
+  });
+
+  test('treats a line holding only one command as a heading', () => {
+    const source = String.raw`\lecture{1}{}{Matroids}{}
+\lecturetocentry{2}{Matchings}{}
+\textbf{Bold lead.} Text.`;
+    assert.deepStrictEqual(summary(source, true), [['paragraph', 3, 3]]);
+  });
+
   test('does not let a stray dollar sign hide later blocks', () => {
     assert.deepStrictEqual(summary('Price: $5.\n\n\\[x\\]'), [['\\[', 3, 3]]);
   });
@@ -105,7 +178,7 @@ a\\[2pt] b \$ c \verb|\[| d
 suite('Source block excerpts', () => {
   test('copies a short block whole, keeping its indentation', () => {
     const source = 'Text.\n  \\[\n    a+b\n  \\]\nMore.';
-    const [block] = findSourceBlocks(source);
+    const block = display(source);
     assert.deepStrictEqual(sourceBlockExcerpt(source, block, 25), {
       text: '  \\[\n    a+b\n  \\]',
       startLine: 2,
@@ -118,7 +191,7 @@ suite('Source block excerpts', () => {
 
   test('starts at the block when text precedes it on its line', () => {
     const source = 'We have \\[x=1\\] here.';
-    const [block] = findSourceBlocks(source);
+    const block = display(source);
     const excerpt = sourceBlockExcerpt(source, block, 25);
     assert.strictEqual(excerpt.text, '\\[x=1\\]');
     assert.strictEqual(excerpt.startColumn, 8);

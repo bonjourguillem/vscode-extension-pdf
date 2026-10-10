@@ -80,6 +80,12 @@ suite('PDF source block regions', () => {
       '}1',
     ];
     assert.deepStrictEqual(locate(source, records), [
+      // TeX sets the text, the display, and "After." as one paragraph.
+      [
+        'paragraph',
+        'main.tex',
+        [{ page: 1, left: 70, top: 90, right: 524, bottom: 174 }],
+      ],
       [
         '\\[',
         'main.tex',
@@ -111,12 +117,48 @@ suite('PDF source block regions', () => {
       ']',
       '}1',
     ];
+    // The long exercise's paragraph is too tall to offer as well.
     assert.deepStrictEqual(locate(source, records), [
       [
         'exercise',
         'main.tex',
         [{ page: 1, left: 70, top: 90, right: 524, bottom: 104 }],
       ],
+      [
+        'paragraph',
+        'main.tex',
+        [{ page: 1, left: 70, top: 90, right: 524, bottom: 104 }],
+      ],
+    ]);
+  });
+
+  test('offers the parts of a paragraph only when it is too tall', () => {
+    const source = ['Intro text', '\\[a\\]', 'Tail text.'].join('\n');
+    const records = [
+      '{1',
+      box('[', 9, [0, 0, 595, 842, 0]),
+      box('[', 9, [72, 72, 450, 700, 0]),
+      box('(', 1, [72, 100, 450, 8, 2]),
+      point('x', 1, 80, 100),
+      ')',
+      box('(', 2, [150, 140, 200, 12, 6]),
+      point('x', 2, 160, 140),
+      ')',
+      box('(', 3, [72, 500, 450, 8, 2]),
+      point('x', 3, 80, 500),
+      ')',
+      ']',
+      ']',
+      '}1',
+    ];
+    assert.deepStrictEqual(
+      locate(source, records).map((block) => (block as unknown[])[0]),
+      ['part', '\\[', 'part'],
+    );
+    assert.deepStrictEqual(locate(source, records)[0], [
+      'part',
+      'main.tex',
+      [{ page: 1, left: 70, top: 90, right: 524, bottom: 148 }],
     ]);
   });
 

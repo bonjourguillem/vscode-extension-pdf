@@ -32,11 +32,10 @@ It displays PDF files directly in Visual Studio Code.
   long implication arrows extracted as multiple characters.
 - **Alt+click** (**Option+click** on macOS) a diagram to open its drawing environment
   in the LaTeX source, including connectors without selectable text.
-- Rest the pointer on a displayed formula, diagram, table, listing, or statement box
-  such as `\notetheorem` or `exercise` to show a faint copy button, or right-click
-  the block. Either copies the block's complete LaTeX source and `path:lines`
-  reference. Proofs, lists, and other long environments are not blocks. Blocks
-  longer than 25 lines keep their first and last lines. See
+- Hold <kbd>Shift</kbd> to outline the formulas, diagrams, tables, listings,
+  statement boxes, paragraphs, and list items on the visible pages; <kbd>Shift</kbd>+click
+  copies one with its `path:lines` reference, without selecting text. Blocks longer
+  than 25 lines keep their first and last lines. See
   [Copying a whole block](docs/synctex-source-actions.md#copying-a-whole-block).
 - Show **Recompile the document !** in the toolbar when saved build
   inputs are newer than the PDF. Outdated source selections cannot be copied.
