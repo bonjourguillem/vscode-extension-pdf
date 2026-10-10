@@ -356,3 +356,37 @@ b}`,
     );
   });
 });
+
+suite('Display math structure', () => {
+  test('stays in display math after an aligned block', () => {
+    const source = String.raw`\[
+\begin{aligned}x&=y\end{aligned}\qquad a^*
+\]`;
+    const match = findLatexSourceMatch(source, 'x = y a∗', 3, 3);
+    assert.ok(match?.exact, JSON.stringify(match));
+  });
+
+  test('searches a whole \\[...\\] display attributed to its closing line', () => {
+    const rows = Array.from({ length: 30 }, (_, row) => `+ x_{${row}}`);
+    const source = [
+      'Text.',
+      String.raw`\[`,
+      String.raw`q = \sum_k z_k`,
+      ...rows,
+      String.raw`\]`,
+    ].join('\n');
+    const closing = source.split('\n').length;
+    const match = findLatexSourceMatch(source, 'q = ∑k zk', closing, closing);
+    assert.ok(match?.exact, JSON.stringify(match));
+    assert.strictEqual(
+      source.slice(match.startOffset, match.endOffset),
+      String.raw`q = \sum_k z_k`,
+    );
+  });
+
+  test('does not render blockarray column specifications', () => {
+    const source = String.raw`$A=\begin{blockarray}{cc}x&y\\\begin{block}{(cc)}1&2\\\end{block}\end{blockarray}$`;
+    const match = findLatexSourceMatch(source, 'A = x y', 1, 1);
+    assert.ok(match?.exact, JSON.stringify(match));
+  });
+});

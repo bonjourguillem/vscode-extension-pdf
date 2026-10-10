@@ -115,3 +115,124 @@ suite('Short math source selections', () => {
     assert.ok(!result?.exact);
   });
 });
+
+suite('Short selections beside displayed matrices', () => {
+  const pua = (code: number): string => String.fromCharCode(code);
+  const cases = String.raw`\[
+  A_{ij}=\begin{cases}
+    1,&e_i\in P_j,\\
+    0,&e_i\notin P_j.
+  \end{cases}
+  \qquad`;
+  const pmatrix = String.raw`${cases}
+  A=\begin{pmatrix}
+    A_{11}&\cdots&A_{1k}\\
+    \vdots&\ddots&\vdots\\
+    A_{m1}&\cdots&A_{mk}
+  \end{pmatrix}.
+\]`;
+  const blockarray = String.raw`${cases}
+  A=\begin{blockarray}{cccc}
+    & \color{black!65}P_1 & \color{black!65}\cdots
+      & \color{black!65}P_k\\
+    \begin{block}{c(ccc)}
+      \color{black!65}e_1 & A_{11}&\cdots&A_{1k}\\
+      \color{black!65}\vdots & \vdots&\ddots&\vdots\\
+      \color{black!65}e_m & A_{m1}&\cdots&A_{mk}\\
+    \end{block}
+  \end{blockarray}.
+\]`;
+  // SyncTeX attributes display glyphs to the closing \] line.
+  function locate(
+    source: string,
+    selected: string,
+    text: string,
+    start: number,
+  ): LatexSourceMatch | undefined {
+    const closing = source.split('\n').length;
+    return findLatexSourceMatch(
+      source,
+      selected,
+      closing,
+      closing,
+      16,
+      '',
+      'latex',
+      new Map(),
+      { text, start, end: start + selected.length },
+    );
+  }
+
+  test('maps the A of a Computer Modern pmatrix, not the closing delimiter', () => {
+    // PDF.js text extracted from the reported LuaLaTeX homework PDF.
+    const text = ` ei /∈ Pj . A =${pua(0xf8eb)}${pua(0xf8ec)}${pua(0xf8ed)}A11 · · · A1`;
+    const result = locate(pmatrix, 'A', text, 12);
+    assert.ok(result?.exact, JSON.stringify(result));
+    assert.strictEqual(
+      result.startOffset,
+      pmatrix.indexOf(String.raw`A=\begin{pmatrix}`),
+    );
+    assert.strictEqual(result.endOffset, result.startOffset + 1);
+  });
+
+  test('steps over a blockarray’s generated delimiters', () => {
+    const parentheses = [0xf8eb, 0xf8ec, 0xf8ed, 0xf8f6, 0xf8f7, 0xf8f8]
+      .map(pua)
+      .join('');
+    for (const [selected, text, start, expected] of [
+      [
+        'A',
+        ` ei /∈ Pj . A =P1 · · · Pk${parentheses.slice(0, 3)}`,
+        12,
+        String.raw`A=\begin{blockarray}`,
+      ],
+      ['P', ` /∈ Pj . A =P1 · · · Pk${parentheses}`, 12, String.raw`P_1`],
+      ['e', `1 · · · Pk${parentheses}e1 A11 · · · A1k..`, 16, String.raw`e_1`],
+    ] as const) {
+      const result = locate(blockarray, selected, text, start);
+      assert.ok(result?.exact, `${selected}: ${JSON.stringify(result)}`);
+      assert.strictEqual(result.partialContext, true);
+      assert.strictEqual(result.startOffset, blockarray.indexOf(expected));
+      assert.strictEqual(result.endOffset, result.startOffset + 1);
+    }
+  });
+});
+
+suite('Partial context safety', () => {
+  const unknown = String.fromCharCode(0xe000);
+  function locate(source: string, text: string): LatexSourceMatch | undefined {
+    const start = text.indexOf('a');
+    return findLatexSourceMatch(source, 'a', 1, 1, 16, '', 'latex', new Map(), {
+      text,
+      start,
+      end: start + 1,
+    });
+  }
+
+  test('identifies the occurrence with a clearly longer matching neighborhood', () => {
+    const source = String.raw`$xa+b=c+d$ or $ya+b=e$`;
+    const result = locate(source, `${unknown}a+b=c+d`);
+    assert.ok(result?.exact && result.partialContext, JSON.stringify(result));
+    assert.strictEqual(result.startOffset, source.indexOf('a'));
+  });
+
+  test('does not choose between equally supported occurrences', () => {
+    const result = locate(String.raw`$xa+b=c$ or $ya+b=c$`, `${unknown}a+b=c`);
+    assert.strictEqual(result, undefined);
+  });
+
+  test('requires a margin over the next best occurrence', () => {
+    const result = locate(String.raw`$xa+b=c$ or $ya+b=d$`, `${unknown}a+b=c`);
+    assert.strictEqual(result, undefined);
+  });
+
+  test('requires enough matching neighbors', () => {
+    const result = locate(String.raw`$xa+b$`, `${unknown}a+b${unknown}`);
+    assert.strictEqual(result, undefined);
+  });
+
+  test('does not treat unrelated surrounding text as evidence', () => {
+    const result = locate(String.raw`$xa+b$`, `${unknown}a${unknown}+b=c`);
+    assert.strictEqual(result, undefined);
+  });
+});

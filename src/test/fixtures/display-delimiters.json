@@ -1,0 +1,132 @@
+[
+  {
+    "font": "computer-modern",
+    "source": "A=\\begin{pmatrix}A_{11}&\\cdots&A_{1k}\\\\\\vdots&\\ddots&\\vdots\\\\A_{m1}&\\cdots&A_{mk}\\end{pmatrix}",
+    "selected": "A =A11 · · · A1k... . . . ...Am1 · · · Amk"
+  },
+  {
+    "font": "computer-modern",
+    "source": "B=\\begin{bmatrix}a\\\\b\\\\c\\end{bmatrix}",
+    "selected": "B =abc"
+  },
+  {
+    "font": "computer-modern",
+    "source": "C=\\begin{Bmatrix}a\\\\b\\\\c\\end{Bmatrix}",
+    "selected": "C =abc"
+  },
+  {
+    "font": "computer-modern",
+    "source": "D=\\begin{vmatrix}a\\\\b\\\\c\\end{vmatrix}",
+    "selected": "D =∣∣∣∣∣∣abc∣∣∣∣∣∣"
+  },
+  {
+    "font": "computer-modern",
+    "source": "E=\\begin{Vmatrix}a\\\\b\\\\c\\end{Vmatrix}",
+    "selected": "E =∥∥∥∥∥∥abc∥∥∥∥∥∥"
+  },
+  {
+    "font": "computer-modern",
+    "source": "F=\\left|\\frac{\\frac{a}{b}}{\\frac{c}{d}}\\right|",
+    "selected": "F =∣∣∣∣abcd∣∣∣∣"
+  },
+  {
+    "font": "computer-modern",
+    "source": "G=\\left\\|\\frac{\\frac{a}{b}}{\\frac{c}{d}}\\right\\|",
+    "selected": "G =∥∥∥∥abcd∥∥∥∥"
+  },
+  {
+    "font": "computer-modern",
+    "source": "H=\\left[\\frac{\\frac{a}{b}}{\\frac{c}{d}}\\right]",
+    "selected": "H =[ abcd]"
+  },
+  {
+    "font": "computer-modern",
+    "source": "S=\\{x\\mid x>0\\}",
+    "selected": "S = {x | x > 0}"
+  },
+  {
+    "font": "computer-modern",
+    "source": "n=\\|x\\|+|y|",
+    "selected": "n = ‖x‖ + |y|"
+  },
+  {
+    "font": "computer-modern",
+    "source": "a_1+\\dotsb+a_n=x_1,\\dotsc,x_n",
+    "selected": "a1 + · · · + an = x1, . . . , xn"
+  },
+  {
+    "font": "computer-modern",
+    "source": "p=a\\cdot b\\cdots c",
+    "selected": "p = a · b · · · c"
+  },
+  {
+    "font": "computer-modern",
+    "source": "T=\\left(\\begin{smallmatrix}a&b\\\\c&d\\end{smallmatrix}\\right)",
+    "selected": "T = ( a bc d)"
+  },
+  {
+    "font": "unicode-math",
+    "source": "A=\\begin{pmatrix}A_{11}&\\cdots&A_{1k}\\\\\\vdots&\\ddots&\\vdots\\\\A_{m1}&\\cdots&A_{mk}\\end{pmatrix}",
+    "selected": "𝐴 = ⎛⎜⎝𝐴11 ⋯ 𝐴1𝑘⋮ ⋱ ⋮𝐴𝑚1 ⋯ 𝐴𝑚𝑘⎞⎟⎠"
+  },
+  {
+    "font": "unicode-math",
+    "source": "B=\\begin{bmatrix}a\\\\b\\\\c\\end{bmatrix}",
+    "selected": "𝐵 = ⎡⎢⎣𝑎𝑏𝑐⎤⎥⎦"
+  },
+  {
+    "font": "unicode-math",
+    "source": "C=\\begin{Bmatrix}a\\\\b\\\\c\\end{Bmatrix}",
+    "selected": "𝐶 =⎧{⎨{⎩𝑎𝑏𝑐⎫}⎬}⎭"
+  },
+  {
+    "font": "unicode-math",
+    "source": "D=\\begin{vmatrix}a\\\\b\\\\c\\end{vmatrix}",
+    "selected": "𝐷 = ∣𝑎𝑏𝑐∣"
+  },
+  {
+    "font": "unicode-math",
+    "source": "E=\\begin{Vmatrix}a\\\\b\\\\c\\end{Vmatrix}",
+    "selected": "𝐸 = ∥𝑎𝑏𝑐∥"
+  },
+  {
+    "font": "unicode-math",
+    "source": "F=\\left|\\frac{\\frac{a}{b}}{\\frac{c}{d}}\\right|",
+    "selected": "𝐹 = ∣𝑎𝑏𝑐𝑑∣"
+  },
+  {
+    "font": "unicode-math",
+    "source": "G=\\left\\|\\frac{\\frac{a}{b}}{\\frac{c}{d}}\\right\\|",
+    "selected": "𝐺 = ∥𝑎𝑏𝑐𝑑∥"
+  },
+  {
+    "font": "unicode-math",
+    "source": "H=\\left[\\frac{\\frac{a}{b}}{\\frac{c}{d}}\\right]",
+    "selected": "𝐻 = [𝑎𝑏𝑐𝑑]"
+  },
+  {
+    "font": "unicode-math",
+    "source": "S=\\{x\\mid x>0\\}",
+    "selected": "𝑆 = {𝑥 ∣ 𝑥 > 0}"
+  },
+  {
+    "font": "unicode-math",
+    "source": "n=\\|x\\|+|y|",
+    "selected": "𝑛 = ‖𝑥‖ + |𝑦|"
+  },
+  {
+    "font": "unicode-math",
+    "source": "a_1+\\dotsb+a_n=x_1,\\dotsc,x_n",
+    "selected": "𝑎1 + ⋯ + 𝑎𝑛 = 𝑥1, … , 𝑥𝑛"
+  },
+  {
+    "font": "unicode-math",
+    "source": "p=a\\cdot b\\cdots c",
+    "selected": "𝑝 = 𝑎 ⋅ 𝑏 ⋯ 𝑐"
+  },
+  {
+    "font": "unicode-math",
+    "source": "T=\\left(\\begin{smallmatrix}a&b\\\\c&d\\end{smallmatrix}\\right)",
+    "selected": "𝑇 = ( 𝑎 𝑏𝑐 𝑑 )"
+  }
+]

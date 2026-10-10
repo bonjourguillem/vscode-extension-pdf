@@ -29,7 +29,7 @@ reads the compilation's `.aux` labels to resolve `\ref`, `\pageref`, and
 `\eqref`, and numbered structural headings with an immediately following label.
 The heading's recorded title and hyperlink destination must agree with the source.
 This supports selections spanning a heading, a box, proof steps, prose, and a
-`cases` equation. Complete Computer Modern/Unicode brace assemblies are recognized;
+`cases` equation. Complete Computer Modern/Unicode delimiter assemblies are recognized;
 partial assemblies and unknown glyphs remain unverified. The source range includes
 the closing `\end{cases}` when the whole cases expression is selected.
 Missing, duplicated, or incompatible label data does not authorize a copy.

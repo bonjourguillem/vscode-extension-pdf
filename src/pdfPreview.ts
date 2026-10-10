@@ -363,6 +363,13 @@ export class PdfPreview extends Disposable {
             'No copyable LaTeX source was found. The clipboard was not changed.',
           );
         }
+        if (
+          references.some((reference) => reference.matchKind === 'boundary')
+        ) {
+          throw new Error(
+            'Could not match the selected PDF text to LaTeX source. SyncTeX points only to an environment boundary. The clipboard was not changed. Use Go to source to open the surrounding formula, or Cmd+Shift+C (macOS) or Ctrl+Shift+C to copy PDF text.',
+          );
+        }
         const approximate = references.some(
           (reference) =>
             reference.matchKind !== 'exact' &&
@@ -404,7 +411,9 @@ export class PdfPreview extends Disposable {
                   ? 'Recompile the document for a current mapping.'
                   : sourceKind === 'position'
                     ? 'Located from the clicked PDF point.'
-                    : 'Selected text could not be verified.'
+                    : reference.matchKind === 'boundary'
+                      ? 'Selected text could not be verified; SyncTeX points only to the surrounding environment.'
+                      : 'Selected text could not be verified.'
               }`
             : reference.matchKind === 'diagram'
               ? `Opened diagram source: ${description}`

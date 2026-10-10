@@ -199,9 +199,26 @@ Computer Modern are supported. A regression fixture covers the complete matroid
 heading and numbered passage from the reported failure, using actual PDF.js text.
 
 The extension compares selected PDF text with normalized nearby LaTeX. Inside a
-math environment, it searches the whole environment (up to 512 lines), including
-rows that SyncTeX attributes to the closing delimiter. Ordered approximate matching
-remains available for navigation.
+math environment or a `\[...\]` or `$$...$$` display, it searches the whole
+display (up to 512 lines), including rows that SyncTeX attributes to the closing
+delimiter. Ordered approximate matching remains available for navigation.
+
+TeX typesets a display only when it reaches the closing delimiter, so SyncTeX
+usually maps every symbol in it to the `\]` line. For a selection of one or two
+characters, the extension also uses up to twelve neighboring PDF text items on
+each side. If that whole neighborhood occurs in the source, it locates the selected
+occurrence. Otherwise the neighborhood may contain package-generated output with no
+source characters, such as the parentheses of a `blockarray` block. Only when no
+SyncTeX candidate neighborhood contains the whole PDF neighborhood does the
+extension count the contiguous neighboring characters that match on each side of
+every occurrence. Occurrences from all candidate neighborhoods compete. It accepts
+one only when at least three neighbors match and it leads every other occurrence by
+at least two.
+
+When SyncTeX points only at a delimiter line, such as `\]`, `$$`, or
+`\end{pmatrix}.`, and the selected text cannot be verified, **Go to source**
+opens the whole surrounding display, labeled approximate. **Copy source** reports
+the environment boundary and leaves the clipboard unchanged.
 
 Recognition includes the unicode-math 0.8r catalog's 2,398 standalone symbols and
 44 combining accents, common LaTeX aliases and named operators, and macros declared
@@ -217,6 +234,15 @@ without rewriting unrelated literal PDF text. Six over/under brace and bracket d
 uncertain because their two-dimensional text order is not verified. The catalog,
 license, provenance, and regeneration instructions are in
 [vendor/unicode-math](../vendor/unicode-math/README.md).
+
+Tall parentheses, brackets, braces, and bars are assembled from several glyphs:
+private-use pieces in Computer Modern and Unicode pieces such as `⎛⎜⎝` in OpenType
+math fonts. A complete, ordered assembly is read as its single delimiter. An
+incomplete assembly keeps its unknown glyphs and cannot authorize an exact copy.
+Computer Modern extracts `\cdots` as `···` and builds `\vdots` and `\ddots` from
+periods; `unicode-math` uses `⋯`, `⋮`, and `⋱`. Both encodings are recognized. A
+regression fixture records the text extracted by the bundled PDF.js from 13 compiled
+displays in both font setups.
 
 Negation overlays are preserved across Unicode decomposition. Supplementary Unicode
 characters retain correct source offsets. Alternate interpretations handle observed

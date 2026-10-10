@@ -15,6 +15,7 @@ const mathEnvironments = new Set([
   'multline',
   'equation',
   'displaymath',
+  'math',
   'aligned',
   'alignedat',
   'gathered',
@@ -31,15 +32,23 @@ const sourceWindowEnvironments = new Set([
   'tabularx',
   'longtable',
   'array',
+  'blockarray',
   'matrix',
+  'smallmatrix',
   'pmatrix',
   'bmatrix',
   'Bmatrix',
   'vmatrix',
   'Vmatrix',
   'cases',
+  'dcases',
+  'rcases',
 ]);
 const MINIMUM_MATCH_LENGTH = 3;
+// A short selection located by partial context needs this many matching
+// neighboring characters and must lead every other occurrence by the margin.
+const MINIMUM_PARTIAL_CONTEXT = 3;
+const PARTIAL_CONTEXT_MARGIN = 2;
 const MAX_APPROXIMATE_SPAN_LINES = 12;
 const APPROXIMATE_MATCH_THRESHOLD = 0.82;
 const MAX_MACRO_EXPANSION_DEPTH = 12;
@@ -87,6 +96,8 @@ export interface LatexSourceMatch {
   endOffset: number;
   confidence: number;
   exact: boolean;
+  /** Located by part of a short selection's PDF neighborhood, not all of it. */
+  partialContext?: boolean;
 }
 
 const symbolCommands: Readonly<Record<string, string>> = {
@@ -200,7 +211,12 @@ const symbolCommands: Readonly<Record<string, string>> = {
   Box: '□',
   ldots: '...',
   dots: '...',
-  cdots: '...',
+  dotsc: '...',
+  dotso: '...',
+  cdots: '⋯',
+  dotsb: '⋯',
+  dotsm: '⋯',
+  dotsi: '⋯',
   ellipsis: '...',
   llbracket: '⟦',
   rrbracket: '⟧',
@@ -222,6 +238,13 @@ const legacyPdfSymbols: Readonly<Record<string, string>> = {
   setminus: '\\',
   Delta: '∆',
   cdot: '·',
+  cdots: '···',
+  dotsb: '···',
+  dotsm: '···',
+  dotsi: '···',
+  // Plain TeX builds these from three text-font periods.
+  vdots: '...',
+  ddots: '...',
   notin: '/∈',
   mapsto: '7→',
   longmapsto: '7-→',
@@ -906,19 +929,50 @@ function normalizeVisibleText(value: string): string {
     .replace(/[\u2018\u2019]/gu, "'")
     .replace(/[\u201C\u201D]/gu, '"')
     .replace(/\u2026/gu, '...')
-    .replace(/\u00A0/gu, '');
+    .replace(/\u00A0/gu, '')
+    // Computer Modern renders |, \vert and \mid with one glyph, and \| and
+    // \parallel with another; fonts expose each as either code point.
+    .replace(/\u2223/gu, '|')
+    .replace(/\u2016/gu, '\u2225');
   return normalized;
 }
 
+// Extensible delimiters are assembled from several glyphs: Adobe private-use
+// pieces in Computer Modern (cmex) and Unicode pieces in OpenType math fonts.
+// Accept only a complete, ordered assembly, preserving every unknown glyph
+// (and thus the existing fail-closed check) for incomplete selections.
+const delimiterAssemblies: readonly (readonly [RegExp, string])[] = [
+  [/\uF8EB\uF8EC*\uF8ED/gu, '('],
+  [/\uF8F6\uF8F7*\uF8F8/gu, ')'],
+  [/\uF8EE\uF8EF*\uF8F0/gu, '['],
+  [/\uF8F9\uF8FA*\uF8FB/gu, ']'],
+  [/\uF8F1\uF8F4*\uF8F2\uF8F4*\uF8F3/gu, '{'],
+  [/\uF8FC\uF8F4*\uF8FD\uF8F4*\uF8FE/gu, '}'],
+  [/\u239B\u239C*\u239D/gu, '('],
+  [/\u239E\u239F*\u23A0/gu, ')'],
+  [/\u23A1\u23A2*\u23A3/gu, '['],
+  [/\u23A4\u23A5*\u23A6/gu, ']'],
+  // Latin Modern Math exposes its brace extenders as ordinary braces.
+  [/\u23A7[\u23AA{]*\u23A8[\u23AA{]*\u23A9/gu, '{'],
+  [/\u23AB[\u23AA}]*\u23AC[\u23AA}]*\u23AD/gu, '}'],
+];
+
 export function normalizePdfSelection(value: string): string {
-  // Computer Modern and Unicode extensible braces are assembled from several
-  // glyphs. Accept only a complete, ordered assembly, preserving every unknown
-  // glyph (and thus the existing fail-closed check) for incomplete selections.
-  return normalizeVisibleText(value)
-    .replace(/\uF8F1\uF8F4*\uF8F2\uF8F4*\uF8F3/gu, '{')
-    .replace(/\uF8FC\uF8F4*\uF8FD\uF8F4*\uF8FE/gu, '}')
-    .replace(/⎧⎪*⎨⎪*⎩/gu, '{')
-    .replace(/⎫⎪*⎬⎪*⎭/gu, '}');
+  let normalized = normalizeVisibleText(value);
+  for (const [assembly, delimiter] of delimiterAssemblies)
+    normalized = normalized.replace(assembly, delimiter);
+  return normalized;
+}
+
+/** A tall Computer Modern bar is a run of identical pieces, but adjacent bars
+ * such as the end of one norm and the start of the next look the same in the
+ * extracted text. Return the single-delimiter reading as an alternative.
+ */
+function collapsedBarSelection(value: string): string | undefined {
+  const collapsed = value
+    .replace(/\u2223(?:\s*\u2223)+/gu, '\u2223')
+    .replace(/\u2225(?:\s*\u2225)+/gu, '\u2225');
+  return collapsed === value ? undefined : collapsed;
 }
 
 function substituteMacroArguments(body: string, arguments_: string[]): string {
@@ -1055,6 +1109,8 @@ function normalizeLatexSource(
       sourceStart: number;
       visibleStart: number;
     }[] = [];
+    // An aligned block inside \[...\] ends without leaving display math.
+    const enclosingMath: boolean[] = [];
     let index = 0;
     while (index < fragment.length) {
       if (!fixedOrigin) {
@@ -1629,7 +1685,15 @@ function normalizeLatexSource(
               tabularx: 2,
               longtable: 1,
               array: 1,
+              subarray: 1,
+              blockarray: 1,
+              block: 1,
+              alignat: 1,
+              'alignat*': 1,
+              alignedat: 1,
               minipage: 1,
+              multicols: 1,
+              'multicols*': 1,
             };
             const count = layoutCounts[argument.content];
             if (count !== undefined) {
@@ -1687,11 +1751,13 @@ function normalizeLatexSource(
               }
             }
           }
-          if (
-            (command.name === 'begin' || command.name === 'end') &&
-            mathEnvironments.has(argument.content.replace(/\*$/u, ''))
-          ) {
-            inMath = command.name === 'begin';
+          if (mathEnvironments.has(argument.content.replace(/\*$/u, ''))) {
+            if (command.name === 'begin') {
+              enclosingMath.push(inMath);
+              inMath = true;
+            } else if (command.name === 'end') {
+              inMath = enclosingMath.pop() ?? false;
+            }
           }
         }
         continue;
@@ -1974,9 +2040,10 @@ function approximateSimilarity(left: string, right: string): number {
   return 1 - previous[right.length] / length;
 }
 
-/** Expand an approximate SyncTeX anchor to its enclosing math environment.
- * amsmath can assign every row to the closing line. Keep expansion bounded and
- * ignore commented delimiters, including escaped percent signs in real text.
+/** Expand an approximate SyncTeX anchor to its enclosing math display or
+ * environment. TeX typesets a display when it reaches the closing delimiter, so
+ * SyncTeX can assign every row to that line. Keep expansion bounded and ignore
+ * commented delimiters, including escaped percent signs in real text.
  */
 function mathEnvironmentWindow(
   source: string,
@@ -1987,7 +2054,7 @@ function mathEnvironmentWindow(
   let startLine = anchorStartLine;
   let endLine = anchorEndLine;
   source.split(/\r?\n/u).forEach((line, index) => {
-    const tokens = /%|\\(begin|end)\s*\{([A-Za-z]+\*?)\}/gu;
+    const tokens = /%|\\(begin|end)\s*\{([A-Za-z]+\*?)\}|\\([[\]])|\$\$/gu;
     let token: RegExpExecArray | null;
     while ((token = tokens.exec(line))) {
       if (isEscapedAt(line, token.index)) {
@@ -1996,11 +2063,22 @@ function mathEnvironmentWindow(
       if (token[0] === '%') {
         break;
       }
-      const name = token[2];
-      if (!sourceWindowEnvironments.has(name.replace(/\*$/u, ''))) {
-        continue;
+      let name: string;
+      let opening: boolean;
+      if (token[0] === '$$') {
+        name = '$$';
+        opening = stack[stack.length - 1]?.name !== name;
+      } else if (token[3]) {
+        name = '\\[';
+        opening = token[3] === '[';
+      } else {
+        name = token[2];
+        opening = token[1] === 'begin';
+        if (!sourceWindowEnvironments.has(name.replace(/\*$/u, ''))) {
+          continue;
+        }
       }
-      if (token[1] === 'begin') {
+      if (opening) {
         stack.push({ name, line: index + 1 });
         continue;
       }
@@ -2318,6 +2396,116 @@ function normalizedTextInSpan(
   return normalized.text.slice(start, left);
 }
 
+export interface PartialContextCandidate {
+  match: LatexSourceMatch;
+  /** Contiguous neighboring characters matching before and after the selection. */
+  support: number;
+}
+
+/** Support each occurrence of a short selection by the contiguous context
+ * matching immediately before and after it. This is used when the complete PDF
+ * neighborhood is absent from the normalized source, typically because it
+ * includes package-generated output or a glyph without a modelled rendering.
+ */
+function collectPartialContext(
+  normalizedWindows: readonly NormalizedSource[],
+  selection: string,
+  context: { before: string; after: string },
+  candidateAt: (
+    normalized: NormalizedSource,
+    occurrence: number,
+    selected: string,
+    context?: SourceSpan,
+  ) => LatexSourceMatch | undefined,
+): PartialContextCandidate[] {
+  const supported = new Map<string, PartialContextCandidate>();
+  for (const normalized of normalizedWindows) {
+    const { text } = normalized;
+    for (
+      let occurrence = text.indexOf(selection);
+      occurrence >= 0;
+      occurrence = text.indexOf(selection, occurrence + 1)
+    ) {
+      let before = 0;
+      while (
+        before < context.before.length &&
+        before < occurrence &&
+        text[occurrence - before - 1] ===
+          context.before[context.before.length - before - 1]
+      )
+        before += 1;
+      const end = occurrence + selection.length;
+      let after = 0;
+      while (
+        after < context.after.length &&
+        end + after < text.length &&
+        text[end + after] === context.after[after]
+      )
+        after += 1;
+      const match = candidateAt(normalized, occurrence, selection, {
+        start: occurrence - before,
+        end: end + after,
+      });
+      if (!match) continue;
+      const support = before + after;
+      const key = `${match.startOffset}:${match.endOffset}`;
+      const previous = supported.get(key);
+      if (
+        !previous ||
+        support > previous.support ||
+        (support === previous.support && match.exact && !previous.match.exact)
+      )
+        supported.set(key, {
+          match: {
+            ...match,
+            partialContext: true,
+            confidence:
+              (support + selection.length) /
+              (context.before.length + selection.length + context.after.length),
+          },
+          support,
+        });
+    }
+  }
+  return [...supported.values()];
+}
+
+/** Choose the occurrence whose partial context clearly exceeds every other
+ * occurrence's. Equal or nearly equal support remains unresolved rather than
+ * guessed. Candidates must be distinct source spans; `key` identifies them when
+ * they come from several files.
+ */
+export function selectPartialContextMatch<
+  Candidate extends PartialContextCandidate,
+>(
+  candidates: readonly Candidate[],
+  key: (candidate: Candidate) => string = ({ match }) =>
+    `${match.startOffset}:${match.endOffset}`,
+): Candidate | undefined {
+  const best = new Map<string, Candidate>();
+  for (const candidate of candidates) {
+    const previous = best.get(key(candidate));
+    if (
+      !previous ||
+      candidate.support > previous.support ||
+      (candidate.support === previous.support &&
+        candidate.match.exact &&
+        !previous.match.exact)
+    )
+      best.set(key(candidate), candidate);
+  }
+  const [first, second] = [...best.values()].sort(
+    (left, right) => right.support - left.support,
+  );
+  if (
+    !first ||
+    first.support < MINIMUM_PARTIAL_CONTEXT ||
+    (second && second.support > first.support - PARTIAL_CONTEXT_MARGIN)
+  )
+    return undefined;
+  return first;
+}
+
 export function findLatexSourceMatch(
   source: string,
   selectionText: string,
@@ -2328,6 +2516,7 @@ export function findLatexSourceMatch(
   sourceMode: 'latex' | 'literal' = 'latex',
   compiledLabels: ReadonlyMap<string, CompiledLatexLabel> = new Map(),
   selectionContext?: LatexSelectionContext,
+  partialCandidates?: PartialContextCandidate[],
 ): LatexSourceMatch | undefined {
   const selection = normalizePdfSelection(selectionText);
   const selectionVariants = new Map<
@@ -2352,9 +2541,16 @@ export function findLatexSourceMatch(
       selectionVariants.set(joined.slice(0, -1), { joins, terminal: true });
     }
   }
+  const collapsedBars = collapsedBarSelection(selectionText);
+  if (collapsedBars !== undefined) {
+    const collapsed = normalizePdfSelection(collapsedBars);
+    if (!selectionVariants.has(collapsed))
+      selectionVariants.set(collapsed, { joins: [], terminal: false });
+  }
   const selections = [...selectionVariants.keys()];
   const shortSelection = selection.length < MINIMUM_MATCH_LENGTH;
-  let shortContext: { text: string; start: number } | undefined;
+  let shortContext:
+    { text: string; start: number; before: string; after: string } | undefined;
   if (shortSelection) {
     if (!selection || !selectionContext || sourceMode === 'literal')
       return undefined;
@@ -2378,7 +2574,12 @@ export function findLatexSourceMatch(
       contextText !== before + selection + after
     )
       return undefined;
-    shortContext = { text: contextText, start: before.length };
+    shortContext = {
+      text: contextText,
+      start: before.length,
+      before,
+      after,
+    };
   }
 
   const { lineStarts, definitions, itemLabels, rawRanges } = sourceContextFor(
@@ -2420,6 +2621,99 @@ export function findLatexSourceMatch(
   const anchorOffset = lineStarts[firstAnchorLine - 1];
 
   const selectionHasUnmappedGlyphs = /[\uFFFD\p{Co}]/u.test(selection);
+  // Build the source span for one occurrence of a selected text variant and
+  // decide whether it may be copied as exact. A short selection is located by
+  // its PDF neighborhood, so that neighborhood must be certain as well.
+  const candidateAt = (
+    normalized: NormalizedSource,
+    occurrence: number,
+    selected: string,
+    context?: SourceSpan,
+  ): LatexSourceMatch | undefined => {
+    const firstSpan = normalized.spans[occurrence];
+    const lastSpan = normalized.spans[occurrence + selected.length - 1];
+    if (!firstSpan || !lastSpan) return undefined;
+    const matchedSpan = { start: firstSpan.start, end: lastSpan.end };
+    for (const wrapper of normalized.wrappers) {
+      if (
+        wrapper.start < wrapper.end &&
+        occurrence <= wrapper.start &&
+        occurrence + selected.length >= wrapper.end
+      ) {
+        matchedSpan.start = Math.min(matchedSpan.start, wrapper.source.start);
+        matchedSpan.end = Math.max(matchedSpan.end, wrapper.source.end);
+      }
+    }
+    const literalSpan =
+      sourceMode === 'literal' ||
+      rawRanges.some(
+        (span) => span.start < matchedSpan.end && span.end > matchedSpan.start,
+      );
+    const balancedSpan = literalSpan
+      ? matchedSpan
+      : balanceExactSourceSpan(source, matchedSpan);
+    const variant = selectionVariants.get(selected)!;
+    const joinsVerified = variant.joins.every((join) => {
+      const left = normalized.spans[occurrence + join - 1];
+      const right = normalized.spans[occurrence + join];
+      if (!left || !right || left.math || right.math || left.end > right.start)
+        return false;
+      const gap = source
+        .slice(left.end, right.start)
+        .replace(/%[^\n]*\n/gu, '')
+        .replace(/[{}]/gu, '');
+      return gap.length === 0;
+    });
+    const terminalVerified =
+      !variant.terminal ||
+      (!lastSpan.math &&
+        /\p{L}/u.test(source[lastSpan.end] ?? '') &&
+        /\p{L}/u.test(normalized.text[occurrence + selected.length] ?? ''));
+    // A rejected layout-hyphen interpretation is not evidence against a
+    // separate, literal hyphen match in the same source window.
+    if (!joinsVerified || !terminalVerified) return undefined;
+    return {
+      startOffset: balancedSpan.start,
+      endOffset: balancedSpan.end,
+      confidence: 1,
+      exact:
+        !selectionHasUnmappedGlyphs &&
+        !normalized.wrappers.some(
+          (wrapper) =>
+            balancedSpan.start <= wrapper.source.start &&
+            balancedSpan.end >= wrapper.source.end &&
+            (occurrence > wrapper.start ||
+              occurrence + selected.length < wrapper.end),
+        ) &&
+        (!context ||
+          !normalized.uncertainSpans.some(
+            (span) =>
+              span.start < normalized.spans[context.end - 1].end &&
+              span.end > normalized.spans[context.start].start,
+          )) &&
+        !(
+          selected !== selection &&
+          rawRanges.some(
+            (span) =>
+              span.start < balancedSpan.end && span.end > balancedSpan.start,
+          )
+        ) &&
+        !(
+          normalized.spans[occurrence - 1]?.start === firstSpan.start &&
+          normalized.spans[occurrence - 1]?.end === firstSpan.end
+        ) &&
+        !(
+          normalized.spans[occurrence + selected.length]?.start ===
+            lastSpan.start &&
+          normalized.spans[occurrence + selected.length]?.end === lastSpan.end
+        ) &&
+        !normalized.uncertainSpans.some(
+          (span) =>
+            span.start < balancedSpan.end && span.end > balancedSpan.start,
+        ),
+    };
+  };
+
   const exactCandidates: LatexSourceMatch[] = [];
   const normalizedWindows: NormalizedSource[] = [];
   for (const { legacyPdfGlyphs, includeItemLabels } of glyphModes) {
@@ -2439,116 +2733,24 @@ export function findLatexSourceMatch(
     for (const selected of selections) {
       if (selected.length < MINIMUM_MATCH_LENGTH && !shortContext) continue;
       const needle = shortContext?.text ?? selected;
-      let contextOccurrence = normalized.text.indexOf(needle);
-      while (contextOccurrence >= 0) {
-        const occurrence = contextOccurrence + (shortContext?.start ?? 0);
-        const firstSpan = normalized.spans[occurrence];
-        const lastSpan = normalized.spans[occurrence + selected.length - 1];
-        if (firstSpan && lastSpan) {
-          const matchedSpan = { start: firstSpan.start, end: lastSpan.end };
-          for (const wrapper of normalized.wrappers) {
-            if (
-              wrapper.start < wrapper.end &&
-              occurrence <= wrapper.start &&
-              occurrence + selected.length >= wrapper.end
-            ) {
-              matchedSpan.start = Math.min(
-                matchedSpan.start,
-                wrapper.source.start,
-              );
-              matchedSpan.end = Math.max(matchedSpan.end, wrapper.source.end);
-            }
-          }
-          const literalSpan =
-            sourceMode === 'literal' ||
-            rawRanges.some(
-              (span) =>
-                span.start < matchedSpan.end && span.end > matchedSpan.start,
-            );
-          const balancedSpan = literalSpan
-            ? matchedSpan
-            : balanceExactSourceSpan(source, matchedSpan);
-          const variant = selectionVariants.get(selected)!;
-          const joinsVerified = variant.joins.every((join) => {
-            const left = normalized.spans[occurrence + join - 1];
-            const right = normalized.spans[occurrence + join];
-            if (
-              !left ||
-              !right ||
-              left.math ||
-              right.math ||
-              left.end > right.start
-            )
-              return false;
-            const gap = source
-              .slice(left.end, right.start)
-              .replace(/%[^\n]*\n/gu, '')
-              .replace(/[{}]/gu, '');
-            return gap.length === 0;
-          });
-          const terminalVerified =
-            !variant.terminal ||
-            (!lastSpan.math &&
-              /\p{L}/u.test(source[lastSpan.end] ?? '') &&
-              /\p{L}/u.test(
-                normalized.text[occurrence + selected.length] ?? '',
-              ));
-          const candidate = {
-            startOffset: balancedSpan.start,
-            endOffset: balancedSpan.end,
-            confidence: 1,
-            exact:
-              !selectionHasUnmappedGlyphs &&
-              !normalized.wrappers.some(
-                (wrapper) =>
-                  balancedSpan.start <= wrapper.source.start &&
-                  balancedSpan.end >= wrapper.source.end &&
-                  (occurrence > wrapper.start ||
-                    occurrence + selected.length < wrapper.end),
-              ) &&
-              (!shortContext ||
-                !normalized.uncertainSpans.some(
-                  (span) =>
-                    span.start <
-                      normalized.spans[contextOccurrence + needle.length - 1]
-                        .end &&
-                    span.end > normalized.spans[contextOccurrence].start,
-                )) &&
-              joinsVerified &&
-              terminalVerified &&
-              !(
-                selected !== selection &&
-                rawRanges.some(
-                  (span) =>
-                    span.start < balancedSpan.end &&
-                    span.end > balancedSpan.start,
-                )
-              ) &&
-              !(
-                normalized.spans[occurrence - 1]?.start === firstSpan.start &&
-                normalized.spans[occurrence - 1]?.end === firstSpan.end
-              ) &&
-              !(
-                normalized.spans[occurrence + selected.length]?.start ===
-                  lastSpan.start &&
-                normalized.spans[occurrence + selected.length]?.end ===
-                  lastSpan.end
-              ) &&
-              !normalized.uncertainSpans.some(
-                (span) =>
-                  span.start < balancedSpan.end &&
-                  span.end > balancedSpan.start,
-              ),
-          };
-          // A rejected layout-hyphen interpretation is not evidence against
-          // a separate, literal hyphen match in the same source window.
-          if (joinsVerified && terminalVerified)
-            exactCandidates.push(candidate);
-        }
+      for (
+        let contextOccurrence = normalized.text.indexOf(needle);
+        contextOccurrence >= 0;
         contextOccurrence = normalized.text.indexOf(
           needle,
           contextOccurrence + 1,
+        )
+      ) {
+        const candidate = candidateAt(
+          normalized,
+          contextOccurrence + (shortContext?.start ?? 0),
+          selected,
+          shortContext && {
+            start: contextOccurrence,
+            end: contextOccurrence + needle.length,
+          },
         );
+        if (candidate) exactCandidates.push(candidate);
       }
     }
   }
@@ -2572,6 +2774,13 @@ export function findLatexSourceMatch(
         (candidate) => `${candidate.startOffset}:${candidate.endOffset}`,
       ),
     );
+    // Complete neighborhoods are the strongest evidence. Report them, so that
+    // ambiguity here also prevents a weaker partial match elsewhere.
+    if (shortContext && partialCandidates) {
+      const support = shortContext.before.length + shortContext.after.length;
+      for (const match of exactCandidates)
+        partialCandidates.push({ match, support });
+    }
     return {
       ...closest,
       exact:
@@ -2581,6 +2790,20 @@ export function findLatexSourceMatch(
     };
   }
 
+  if (shortContext) {
+    const candidates = collectPartialContext(
+      normalizedWindows,
+      selection,
+      shortContext,
+      candidateAt,
+    );
+    // A caller comparing several SyncTeX neighborhoods decides globally.
+    if (partialCandidates) {
+      partialCandidates.push(...candidates);
+      return undefined;
+    }
+    return selectPartialContextMatch(candidates)?.match;
+  }
   if (shortSelection) return undefined;
 
   const selectedLineCount = Math.max(1, selectionText.split(/\r?\n/u).length);

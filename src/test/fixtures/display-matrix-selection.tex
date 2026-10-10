@@ -1,0 +1,21 @@
+\documentclass{article}
+\usepackage{amsmath}
+\begin{document}
+Write the flow LP in matrix form.
+Enumerate $E=\{e_1,\ldots,e_m\}$ and $\mathcal P=\{P_1,\ldots,P_k\}$.
+Define the edge--path incidence matrix
+by
+\[
+  A_{ij}=\begin{cases}
+    1,&e_i\in P_j,\\
+    0,&e_i\notin P_j.
+  \end{cases}
+  \qquad
+  A=\begin{pmatrix}
+    A_{11}&\cdots&A_{1k}\\
+    \vdots&\ddots&\vdots\\
+    A_{m1}&\cdots&A_{mk}
+  \end{pmatrix}.
+\]
+Rows correspond to edges and columns to paths.
+\end{document}

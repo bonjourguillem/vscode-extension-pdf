@@ -27,6 +27,7 @@ const records = [];
 const documents = [];
 function category(sample, refs, error) {
   if (error) return /environment boundary/.test(error) ? 'environment-boundary' : 'mapping-error';
+  if (refs.some(ref => ref.matchKind === 'boundary')) return 'environment-boundary';
   if (/\.{5,}|\. \. \.|Compiled:|Version of|\\(?:today|lecturetocentry|tableofcontents)/.test(sample.text+' '+refs.map(ref=>ref.excerpt).join(' '))) return 'generated-heading-or-reference';
   if (normalizePdfSelection(sample.text).length < 3) return 'short-selection';
   if (/^\s*[\d.]+\s*$/.test(sample.text)) return 'generated-number';

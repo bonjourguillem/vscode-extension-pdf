@@ -19,6 +19,12 @@ source candidates, and heuristic category. See `docs/regression-testing.md` for
 browser, native clipboard, and VS Code task tests. Dataset and report files are
 local and excluded from Git and the VSIX.
 
+The 1.5.0 baseline no longer passes on 1.6.5, before the 1.6.6 changes. The
+algorithms and quantum-information sample counts differ, and 18 previously exact
+first-order-logic samples regressed. The PDF.js 4.10 upgrade in 1.6.2 is a
+likely cause. Until those differences are reviewed and a new baseline is
+recorded, compare matcher changes against a fresh report from the unchanged code.
+
 ## Remaining matching work
 
 - Improve two-dimensional math selection mapping: fractions, stacked scripts,
@@ -26,8 +32,10 @@ local and excluded from Git and the VSIX.
   their LaTeX source. Use geometry and independently compiled fixtures; never
   erase negations, bars, or literal operators merely to obtain an exact match.
 - Resolve short selections and generated content where evidence supports it:
-  one-character symbols, list and theorem counters, section numbers, references,
-  headers, and footers. Distinguish generated output from literal source text.
+  list and theorem counters, section numbers, references, headers, and footers.
+  Distinguish generated output from literal source text. One-character symbols
+  use partial neighborhoods since 1.6.6. A single piece of a tall delimiter, one
+  dot of `\vdots`, or one stroke of a negated relation still cannot be verified.
 - Extend explicit argument provenance to more custom macros and environments.
   Generated, duplicated, reordered, or conditional output still needs a stronger
   mapping model. Audit remaining ordinary-text cases before treating them as
@@ -37,9 +45,6 @@ local and excluded from Git and the VSIX.
 - Improve text selections crossing diagram layouts or multiple source files.
   Alt/Option-click already navigates to drawing environments without requiring
   selectable text; mixed selections need a clear source-range representation.
-- When SyncTeX points only at an environment boundary and text cannot be
-  verified, consider allowing explicitly approximate navigation to that boundary
-  while keeping source copying blocked.
 
 ## Further integration coverage
 

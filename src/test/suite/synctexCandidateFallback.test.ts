@@ -288,3 +288,111 @@ suite('SyncTeX alternate text candidate verification', () => {
     );
   });
 });
+
+suite('SyncTeX alternates and partial short-selection context', () => {
+  let root: string;
+  let pdfPath: string;
+  setup(() => {
+    root = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'pdf-partial-fallback-')),
+    );
+    pdfPath = path.join(root, 'main.pdf');
+    fs.writeFileSync(pdfPath, '%PDF-1.5\n%%EOF');
+  });
+  teardown(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const unknown = String.fromCharCode(0xe000);
+  async function resolve(
+    lines: Record<number, string>,
+    candidates: number[],
+    context = `${unknown}a+b=c`,
+  ): Promise<string[]> {
+    const content = Array.from(
+      { length: 300 },
+      (_, index) => lines[index + 1] ?? 'Unrelated placeholder.',
+    );
+    const file = path.join(root, 'chapter.tex');
+    fs.writeFileSync(file, content.join('\n'));
+    const scale = (value: number): number => Math.round(value * 65_781.76);
+    fs.writeFileSync(
+      path.join(root, 'main.synctex'),
+      [
+        'SyncTeX Version:1',
+        `Input:1:${file}`,
+        'Output:pdf',
+        'Content:',
+        '{1',
+        `(1,1:${scale(100)},${scale(100)}:${scale(100)},${scale(10)},0`,
+        ...candidates.map(
+          (line, index) => `x1,${line}:${scale(100 + index * 2)},${scale(100)}`,
+        ),
+        ')',
+        '}1',
+      ].join('\n'),
+    );
+    const start = context.indexOf('a');
+    const references = await resolveSourceReferences(
+      pdfPath,
+      [{ page: 1, x: 100, y: 95 }],
+      [root],
+      undefined,
+      'a',
+      'text',
+      undefined,
+      { text: context, start, end: start + 1 },
+    );
+    return references.map(
+      (reference) => `${reference.matchKind}:${reference.startLine}`,
+    );
+  }
+
+  test('partial context verifies an occurrence in the primary SyncTeX window', async () => {
+    assert.deepStrictEqual(await resolve({ 1: String.raw`$za+b=c$` }, [1]), [
+      'exact:1',
+    ]);
+  });
+
+  test('an alternate window cannot verify partial context the primary found ambiguous', async () => {
+    const kinds = await resolve(
+      {
+        1: String.raw`$xa+b=c$ or $ya+b=c$`,
+        100: String.raw`$za+b=c$`,
+      },
+      [1, 100],
+    );
+    assert.ok(
+      kinds.every((kind) => !kind.startsWith('exact')),
+      JSON.stringify(kinds),
+    );
+  });
+
+  test('a complete neighborhood in an alternate window outranks partial context', async () => {
+    const kinds = await resolve(
+      { 1: String.raw`$xa+b=q$`, 100: String.raw`$Ka+b=c$` },
+      [1, 100],
+      'Ka+b=c',
+    );
+    assert.deepStrictEqual(kinds, ['exact:100']);
+  });
+
+  test('ambiguous complete neighborhoods prevent a partial match elsewhere', async () => {
+    const kinds = await resolve(
+      { 1: String.raw`$Ka+b=c$ or $Ka+b=c$`, 100: String.raw`$xa+b=c$` },
+      [1, 100],
+      'Ka+b=c',
+    );
+    assert.ok(
+      kinds.every((kind) => !kind.startsWith('exact')),
+      JSON.stringify(kinds),
+    );
+  });
+
+  test('partial context is compared across all SyncTeX neighborhoods', async () => {
+    const kinds = await resolve(
+      { 1: String.raw`$xa+b=d$`, 100: String.raw`$ya+b=c+d$` },
+      [1, 100],
+      `${unknown}a+b=c+d`,
+    );
+    assert.deepStrictEqual(kinds, ['exact:100']);
+  });
+});

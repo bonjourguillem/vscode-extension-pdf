@@ -104,21 +104,70 @@ suite('PDF source copy integration', () => {
     );
   });
 
-  test('rejects a delimiter-only mapping when text refinement fails', async () => {
+  test('maps an unverified delimiter-only location to its whole environment', async () => {
     const pdf = fixture(String.raw`\begin{align*}
 x &= y
 \end{align*}`);
-    await assert.rejects(
-      resolveSourceReferences(
-        pdf,
+    const refs = await resolveSourceReferences(
+      pdf,
+      [{ page: 1, x: 0, y: 0 }],
+      [root],
+      undefined,
+      'unrecognizable selection',
+    );
+    assert.strictEqual(refs.length, 1);
+    assert.strictEqual(refs[0].matchKind, 'boundary');
+    assert.strictEqual(refs[0].startLine, 1);
+    assert.strictEqual(refs[0].endLine, 3);
+  });
+
+  test('never offers a closing display delimiter as copied source', async () => {
+    const source = String.raw`Define
+\[
+  A_{ij}=\begin{cases}1,&e_i\in P_j,\\0,&e_i\notin P_j.\end{cases}
+  \qquad
+  A=\begin{pmatrix}A_{11}&\cdots&A_{1k}\end{pmatrix}.
+\]
+Rows correspond to edges.`;
+    const refs = await resolveSourceReferences(
+      fixture(source.split('\n').slice(0, 6).join('\n')),
+      [{ page: 1, x: 0, y: 0 }],
+      [root],
+      undefined,
+      '\uE000',
+      'text',
+      undefined,
+      { text: 'Pj.A=\uE000', start: 5, end: 6 },
+    );
+    assert.strictEqual(refs[0].matchKind, 'boundary');
+    assert.strictEqual(refs[0].startLine, 2);
+    assert.strictEqual(refs[0].endLine, 6);
+    assert.notStrictEqual(refs[0].excerpt, String.raw`\]`);
+  });
+
+  for (const closing of [
+    String.raw`\]`,
+    '$$',
+    String.raw`\end{pmatrix}.`,
+    String.raw`\end{blockarray}\]`,
+  ]) {
+    test(`treats ${closing} as an environment boundary`, async () => {
+      const opening =
+        closing === '$$'
+          ? '$$'
+          : closing.startsWith(String.raw`\end{pmatrix}`)
+            ? String.raw`\begin{pmatrix}`
+            : String.raw`\[\begin{blockarray}{cc}`;
+      const refs = await resolveSourceReferences(
+        fixture([opening, 'a & b', closing].join('\n')),
         [{ page: 1, x: 0, y: 0 }],
         [root],
         undefined,
         'unrecognizable selection',
-      ),
-      /environment boundary/u,
-    );
-  });
+      );
+      assert.strictEqual(refs[0].matchKind, 'boundary');
+    });
+  }
 
   test('identifies ordinary line-level fallbacks as approximate', async () => {
     const pdf = fixture('Unrecognized macro output.');

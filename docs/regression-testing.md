@@ -51,6 +51,18 @@ expressions. It checks the clipboard contains only `\psi` plus its source refere
 and that navigation selects the correct source columns. To repeat this against a
 course PDF containing the same equation, set `SHORT_SELECTION_PDF`,
 `SHORT_SELECTION_ROOT`, `SHORT_SELECTION_PAGE`, and `SHORT_SELECTION_SOURCE`.
+It then compiles `src/test/fixtures/display-matrix-selection.tex` and selects the
+`A` before a Computer Modern `pmatrix`. SyncTeX maps that display to its closing
+`\]`; the check requires Copy source and Go to source to use the `A` itself.
+
+The unit tests read `src/test/fixtures/display-delimiters.json`, the text the
+bundled PDF.js extracts from tall delimiters and dots in Computer Modern and
+`unicode-math`. After changing `display-delimiters.tex` or upgrading PDF.js,
+regenerate it with LuaLaTeX installed:
+
+```sh
+node scripts/generate-display-delimiter-fixture.mjs
+```
 
 An additional native Electron/VS Code smoke test exercises the actual clipboard
 transport and the reported Explorer-file-copy focus sequence:

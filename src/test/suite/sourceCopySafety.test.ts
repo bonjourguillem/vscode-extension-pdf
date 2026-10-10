@@ -141,6 +141,21 @@ suite('Source clipboard confidence guard', () => {
     assert.strictEqual(h.clipboard(), 'keep my existing clipboard');
   });
 
+  test('navigates to an environment boundary without authorizing text copying', async () => {
+    const h = harness([reference('boundary')]);
+    await h.run('copy');
+    assert.strictEqual(h.clipboard(), 'keep my existing clipboard');
+    assert.strictEqual(h.results[0].ok, false);
+    assert.match(
+      h.results[0].text,
+      /environment boundary\. The clipboard was not changed/u,
+    );
+    await h.run('go-to-source');
+    assert.strictEqual(h.opened.length, 1);
+    assert.match(h.results[1].text, /approximate source location/u);
+    assert.match(h.statusMessages[0], /surrounding environment/u);
+  });
+
   for (const matchKind of ['approximate', 'line'] as const) {
     test(`copies ${matchKind} matches with a concise warning`, async () => {
       const h = harness([reference(matchKind)]);

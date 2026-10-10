@@ -569,6 +569,56 @@ function fixturePdf(pageCount, revision) {
       console.log('PASS all four single ψ selections, Copy source, keyboard copy and exact Go to source: '+fixture.pdf);
     }
 
+    // SyncTeX maps every glyph of this display to its closing \] line; the
+    // A before a Computer Modern pmatrix must still resolve to its own source.
+    const matrixTex = path.join(fixtureRoot, 'display-matrix-selection.tex');
+    fs.copyFileSync(path.join(root, 'src/test/fixtures/display-matrix-selection.tex'), matrixTex);
+    execFileSync('lualatex', ['-synctex=1', '-interaction=nonstopmode', '-halt-on-error', matrixTex], {
+      cwd: fixtureRoot, stdio: 'pipe',
+    });
+    externalPdf = fs.readFileSync(matrixTex.replace(/\.tex$/, '.pdf'));
+    preview.resource = uri(matrixTex.replace(/\.tex$/, '.pdf'));
+    preview.invalidateSourceSelections();
+    vscode.workspace.workspaceFolders = [{uri: uri(fixtureRoot)}];
+    await page.evaluate(() => sessionStorage.removeItem('webview-state'));
+    await page.goto(origin);
+    await page.waitForFunction(() => window.PDFViewerApplication?.pdfDocument && PDFViewerApplication.isInitialViewSet);
+    await page.waitForFunction(() => document.querySelector('.page[data-page-number="1"] .textLayer')?.textContent.includes('Rows correspond'));
+    await page.waitForTimeout(700);
+    {
+      const source = fs.readFileSync(matrixTex, 'utf8');
+      const offset = source.indexOf('A=\\begin{pmatrix}');
+      const line = source.slice(0, offset).split('\n').length;
+      const column = offset - source.lastIndexOf('\n', offset) - 1;
+      await page.evaluate(() => {
+        window.openedSource = undefined;
+        const layer = document.querySelector('.page[data-page-number="1"] .textLayer');
+        const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+        const matches = [];
+        while (walker.nextNode()) if (walker.currentNode.textContent === 'A') matches.push(walker.currentNode);
+        // The second A precedes "=" and the matrix; the first is A_ij.
+        const range = document.createRange(); range.selectNodeContents(matches[1]);
+        window.getSelection().removeAllRanges(); window.getSelection().addRange(range);
+        matches[1].parentElement.dispatchEvent(new MouseEvent('mouseup', {bubbles:true}));
+      });
+      await page.waitForTimeout(100);
+      const count = await page.evaluate(() => receivedMessages.length);
+      await page.getByRole('button', {name:'Copy source', exact:true}).click();
+      await page.waitForFunction(count => receivedMessages.length > count, count);
+      const result = await page.evaluate(() => receivedMessages.at(-1));
+      assert.ok(result.ok, JSON.stringify(result));
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `A\ndisplay-matrix-selection.tex:${line}`);
+      await page.getByRole('button', {name:'Go to source', exact:true}).click();
+      await page.waitForFunction(() => window.openedSource);
+      const opened = await page.evaluate(() => openedSource);
+      assert.equal(opened.excerpt, 'A');
+      assert.equal(opened.startLine, line);
+      assert.equal(opened.startColumn, column);
+      assert.equal(opened.endColumn, column + 1);
+      await page.screenshot({path:path.join(os.tmpdir(), 'pdf-display-matrix-selection.png')});
+      console.log('PASS single symbol beside a Computer Modern pmatrix copies and opens its own source, not \\]');
+    }
+
     assert.deepEqual(errors, []);
     console.log('All browser checks passed.');
   } finally {

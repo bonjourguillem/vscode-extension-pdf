@@ -8,9 +8,16 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   findLatexSourceMatch,
+  selectPartialContextMatch,
   type LatexSelectionContext,
+  type LatexSourceMatch,
+  type PartialContextCandidate,
 } from './latexSourceMatcher';
-import { enclosingDiagram } from './sourceStructure';
+import {
+  enclosingDiagram,
+  enclosingDisplay,
+  isDelimiterOnlySource,
+} from './sourceStructure';
 import { loadProjectMacroPreamble } from './projectMacroPreamble';
 import {
   loadSynctexIndex,
@@ -58,7 +65,11 @@ export interface PdfSourceProbe {
 }
 
 export interface SourceReference {
-  matchKind: 'exact' | 'tracked' | 'approximate' | 'line' | 'diagram';
+  /** `boundary`: SyncTeX identified only a delimiter line and the selected
+   * text could not be verified. It supports navigation but never copying.
+   */
+  matchKind:
+    'exact' | 'tracked' | 'approximate' | 'line' | 'diagram' | 'boundary';
   filePath: string;
   displayPath: string;
   startLine: number;
@@ -89,6 +100,11 @@ interface SourceSnapshot {
   source: string;
   lines: string[];
   macroPreamble?: string;
+}
+
+interface PartialSourceCandidate extends PartialContextCandidate {
+  filePath: string;
+  source: string;
 }
 
 interface SourcePosition {
@@ -206,6 +222,7 @@ function readSourceReference(
   sourceKind: 'text' | 'position' = 'text',
   sourceCache = new Map<string, SourceSnapshot>(),
   selectionContext?: LatexSelectionContext,
+  partialCandidates?: PartialSourceCandidate[],
 ): SourceReference {
   let snapshot = sourceCache.get(range.filePath);
   if (!snapshot) {
@@ -235,6 +252,7 @@ function readSourceReference(
       excerpt: lines.slice(diagram.startLine - 1, diagram.endLine).join('\n'),
     };
   }
+  const partial: PartialContextCandidate[] = [];
   const refined = selectionText
     ? findLatexSourceMatch(
         source,
@@ -250,30 +268,32 @@ function readSourceReference(
         literalSource ? 'literal' : 'latex',
         loadCompiledLatexLabels(pdfPath, allowedRoots),
         selectionContext,
+        partialCandidates && partial,
       )
     : undefined;
+  for (const candidate of partial)
+    partialCandidates?.push({ ...candidate, filePath: range.filePath, source });
   if (refined) {
-    const start = sourcePositionAt(source, refined.startOffset);
-    const end = sourcePositionAt(source, refined.endOffset);
-    return {
-      matchKind: refined.exact ? 'exact' : 'approximate',
-      filePath: range.filePath,
-      displayPath: displayPathFor(range.filePath, allowedRoots),
-      startLine: start.line,
-      startColumn: start.column,
-      endLine: end.line,
-      endColumn: end.column,
-      excerpt: source.slice(refined.startOffset, refined.endOffset),
-    };
+    return matchReference(range.filePath, source, refined, allowedRoots);
   }
   const excerpt = lines.slice(startLine - 1, endLine).join('\n');
-  if (
-    selectionText &&
-    /^\s*\\(?:begin|end)\{[^}]+\}\s*(?:%[^\n]*)?\s*$/u.test(excerpt)
-  ) {
-    throw new Error(
-      'Could not match the selected PDF text to LaTeX source. SyncTeX points only to an environment boundary. Use Cmd+Shift+C (macOS) or Ctrl+Shift+C to copy PDF text.',
-    );
+  if (selectionText && !literalSource && isDelimiterOnlySource(excerpt)) {
+    // TeX typesets a display at its closing delimiter. Offer the complete
+    // formula for navigation; the delimiter itself is not selected source.
+    const display = enclosingDisplay(source, startLine, endLine) ?? {
+      startLine,
+      endLine,
+    };
+    return {
+      matchKind: 'boundary',
+      filePath: range.filePath,
+      displayPath: displayPathFor(range.filePath, allowedRoots),
+      startLine: display.startLine,
+      startColumn: 0,
+      endLine: display.endLine,
+      endColumn: lines[display.endLine - 1].length,
+      excerpt: lines.slice(display.startLine - 1, display.endLine).join('\n'),
+    };
   }
   return {
     matchKind: 'line',
@@ -284,6 +304,26 @@ function readSourceReference(
     endLine,
     endColumn: lines[endLine - 1].length,
     excerpt,
+  };
+}
+
+function matchReference(
+  filePath: string,
+  source: string,
+  match: LatexSourceMatch,
+  allowedRoots: string[],
+): SourceReference {
+  const start = sourcePositionAt(source, match.startOffset);
+  const end = sourcePositionAt(source, match.endOffset);
+  return {
+    matchKind: match.exact ? 'exact' : 'approximate',
+    filePath,
+    displayPath: displayPathFor(filePath, allowedRoots),
+    startLine: start.line,
+    startColumn: start.column,
+    endLine: end.line,
+    endColumn: end.column,
+    excerpt: source.slice(match.startOffset, match.endOffset),
   };
 }
 
@@ -558,32 +598,27 @@ export async function resolveSourceReferences(
   }
   const refinementText = ranges.size === 1 ? selectionText : undefined;
   const sourceCache = new Map<string, SourceSnapshot>();
-  let primary: SourceReference[] | undefined;
-  let boundaryError: Error | undefined;
-  try {
-    primary = Array.from(ranges.values()).map((range) =>
-      readSourceReference(
-        range,
-        realRoots,
-        pdfPath,
-        refinementText,
-        sourceKind,
-        sourceCache,
-        selectionContext,
-      ),
-    );
-  } catch (error) {
-    if (
-      !(error instanceof Error) ||
-      !error.message.includes('environment boundary')
-    )
-      throw error;
-    boundaryError = error;
-  }
+  // A short selection's partial neighborhood is weaker evidence than a full
+  // one. Gather both from every SyncTeX neighborhood, and use partial context
+  // only when no neighborhood verifies the complete selection context.
+  const partial: PartialSourceCandidate[] | undefined =
+    sourceKind === 'text' && selectionContext ? [] : undefined;
+  const primary = Array.from(ranges.values()).map((range) =>
+    readSourceReference(
+      range,
+      realRoots,
+      pdfPath,
+      refinementText,
+      sourceKind,
+      sourceCache,
+      selectionContext,
+      partial,
+    ),
+  );
   if (
     sourceKind === 'text' &&
     selectionText &&
-    !primary?.some((reference) => reference.matchKind === 'exact')
+    !primary.some((reference) => reference.matchKind === 'exact')
   ) {
     const exact = new Map<string, SourceReference>();
     for (const range of textFallbackRanges(resolvedCandidateSets)) {
@@ -596,6 +631,7 @@ export async function resolveSourceReferences(
           sourceKind,
           sourceCache,
           selectionContext,
+          partial,
         );
         if (reference.matchKind === 'exact') {
           const key = JSON.stringify([
@@ -607,27 +643,31 @@ export async function resolveSourceReferences(
           ]);
           exact.set(key, reference);
         }
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          error.message.includes('environment boundary')
-        )
-          continue;
+      } catch {
         // An unreadable/unsupported alternate must not replace the primary
         // location or make another candidate look uniquely verified.
-        if (primary) return primary;
-        throw (
-          boundaryError ??
-          new Error('Unable to verify the selected source location.')
-        );
+        return primary;
       }
     }
     if (exact.size === 1) return [...exact.values()];
+    if (exact.size === 0 && partial) {
+      const chosen = selectPartialContextMatch(
+        partial,
+        ({ filePath, match }) =>
+          `${filePath}\u0000${match.startOffset}:${match.endOffset}`,
+      );
+      if (chosen)
+        return [
+          matchReference(
+            chosen.filePath,
+            chosen.source,
+            chosen.match,
+            realRoots,
+          ),
+        ];
+    }
   }
-  if (primary) return primary;
-  throw (
-    boundaryError ?? new Error('Unable to verify the selected source location.')
-  );
+  return primary;
 }
 
 export function formatSourceReferences(references: SourceReference[]): string {

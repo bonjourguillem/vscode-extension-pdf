@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.6.6 (2026/10/10)
+
+- Fix Copy source and Go to source for single symbols in displayed matrices. The
+  `A` of `A=\begin{pmatrix}...` no longer copies the display's closing `\]`.
+  When no SyncTeX candidate neighborhood contains a short selection's whole PDF
+  neighborhood, the matching part of it identifies the occurrence. Generated or
+  unrecognized glyphs can cause this. Occurrences from all candidate
+  neighborhoods compete, and only a clearly best-supported one is accepted.
+- Recognize tall parentheses, brackets, braces, and bars assembled from Computer
+  Modern or Unicode pieces. Recognize `\cdots` as `···` or `⋯`, and `\vdots` and
+  `\ddots` built from periods. Treat `|` and `\mid`, and `\|` and `\parallel`, as
+  the same glyph, as Computer Modern renders them.
+- Stop matching `\cdots` to baseline periods. Selected `\vdots` dots were
+  previously copied as a nearby `\cdots` and labeled exact.
+- Search whole `\[...\]` and `$$...$$` displays. Stay in math mode after a nested
+  `aligned` block. Skip the column specifications of `blockarray`, `block`,
+  `alignat`, `subarray`, and `multicols`.
+- When SyncTeX points only at a delimiter line such as `\]` or `\end{pmatrix}.`,
+  Go to source opens the whole display, labeled approximate. Copy source leaves the
+  clipboard unchanged instead of copying the delimiter.
+- Add compiled Computer Modern and `unicode-math` delimiter fixtures, a browser
+  regression for the reported matrix selection, and partial-context safety tests.
+
 ## 1.6.5 (2026/09/18)
 
 - Copy the same best-effort LaTeX span used by Go to source when only an

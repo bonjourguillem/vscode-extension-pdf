@@ -214,3 +214,87 @@ x,\rightarrow y`;
     }
   });
 });
+
+suite('Extensible delimiters and dots', () => {
+  const glyphs = (...codes: number[]): string => String.fromCharCode(...codes);
+
+  test('matches 26 displays extracted by bundled PDF.js from Computer Modern and unicode-math', () => {
+    const fixtures = JSON.parse(
+      fs.readFileSync(
+        path.resolve(
+          __dirname,
+          '../../../../src/test/fixtures/display-delimiters.json',
+        ),
+        'utf8',
+      ),
+    ) as { font: string; source: string; selected: string }[];
+    assert.strictEqual(fixtures.length, 26);
+    for (const fixture of fixtures) {
+      const match = findLatexSourceMatch(
+        fixture.source,
+        fixture.selected,
+        1,
+        1,
+      );
+      assert.ok(match?.exact, `${fixture.font}: ${fixture.source}`);
+      assert.strictEqual(
+        fixture.source.slice(match.startOffset, match.endOffset),
+        fixture.source,
+      );
+    }
+  });
+
+  test('incomplete or reordered delimiter pieces remain unverified', () => {
+    const source = String.raw`A=\begin{pmatrix}a\\b\\c\end{pmatrix}`;
+    const closing = glyphs(0xf8f6, 0xf8f8);
+    for (const opening of [glyphs(0xf8eb), glyphs(0xf8ed, 0xf8eb)]) {
+      const match = findLatexSourceMatch(
+        source,
+        `A=${opening}abc${closing}`,
+        1,
+        1,
+      );
+      assert.ok(!match?.exact, JSON.stringify(match));
+    }
+  });
+
+  test('reads a run of bar pieces as one tall delimiter or as adjacent bars', () => {
+    assert.strictEqual(normalizePdfSelection('‖x‖'), '∥x∥');
+    const tall = String.raw`$D=\left|\frac{a}{b}\right|$`;
+    const tallMatch = findLatexSourceMatch(tall, 'D =∣∣∣ab∣ ∣ ∣', 1, 1);
+    assert.ok(tallMatch?.exact, JSON.stringify(tallMatch));
+    // The closing bar of one norm adjoins the opening bar of the next.
+    const adjacent = String.raw`$p=\left\|x\right\| \left\|r_0-r_1\right\|$`;
+    const adjacentMatch = findLatexSourceMatch(
+      adjacent,
+      'p = ∥ x ∥ ∥ r 0 − r 1 ∥',
+      1,
+      1,
+    );
+    assert.ok(adjacentMatch?.exact, JSON.stringify(adjacentMatch));
+    assert.strictEqual(
+      adjacent.slice(adjacentMatch.startOffset, adjacentMatch.endOffset),
+      adjacent.slice(1, -1),
+    );
+  });
+
+  test('dot commands follow the extracted font encoding', () => {
+    for (const [source, selected] of [
+      [String.raw`$a\cdots b$`, 'a · · · b'],
+      [String.raw`$a\cdots b$`, 'a ⋯ b'],
+      [String.raw`$a\vdots b$`, 'a . . . b'],
+      [String.raw`$a\vdots b$`, 'a ⋮ b'],
+      [String.raw`$a\ddots b$`, 'a . . . b'],
+      [String.raw`$a\ddots b$`, 'a ⋱ b'],
+    ]) {
+      assert.ok(
+        findLatexSourceMatch(source, selected, 1, 1)?.exact,
+        `${source} ${selected}`,
+      );
+    }
+    // Baseline dots are not the centred dots of \cdots.
+    assert.ok(
+      !findLatexSourceMatch(String.raw`$a\cdots b$`, 'a . . . b', 1, 1)?.exact,
+    );
+  });
+});
