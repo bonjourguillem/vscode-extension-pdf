@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.6.8 (2026/10/10)
+
+- Right-click a LaTeX block to copy it, without moving to its button. A small
+  **Copied** appears beside the pointer. Right-clicks outside blocks are unchanged.
+- Make block outlines easier to read past: no fill, a fainter dashed border, and a
+  muted button. They appear only after the pointer rests on a block and hide while
+  the PDF scrolls or zooms.
+- Offer only self-contained blocks: displayed formulas, diagrams, tables (including
+  `linearprogram`), listings, `\notetheorem`, `\noteidea`, and statement
+  environments such as `exercise` or `theorem`. A statement box must fit on one page
+  in at most half of the page body. Proofs, lists, `solution`, `figure`, and other
+  environments are no longer blocks; the formulas inside them still are.
+
 ## 1.6.7 (2026/10/10)
 
 - Add a copy button for whole LaTeX blocks. Pointing at a displayed formula,

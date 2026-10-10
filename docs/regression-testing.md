@@ -35,8 +35,9 @@ formatting and the source reference, making it distinct from rendered PDF text.
 
 Coverage includes focus retention, repeated copying, unchanged clipboard on an
 unverified match, explicit PDF-text copying, Alt+click diagram navigation, readable
-errors, stale toolbar messages, the block copy button on a text-free diagram
-(including refusing a source saved after the PDF), and view restoration after
+errors, stale toolbar messages, the block copy button and right-click copy on a
+text-free diagram (including refusing a source saved after the PDF), and view
+restoration after
 changed fingerprints,
 mixed page sizes, webview recreation, failed reloads, and fewer pages. This is not
 a substitute for platform-specific VS Code clipboard integration; that limitation

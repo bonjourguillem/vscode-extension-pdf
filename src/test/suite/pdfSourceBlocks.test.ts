@@ -88,6 +88,38 @@ suite('PDF source block regions', () => {
     ]);
   });
 
+  test('does not offer a statement box taller than half the page body', () => {
+    const source = [
+      '\\begin{exercise}{Short}{short}',
+      'Statement.',
+      '\\end{exercise}',
+      '\\begin{exercise}{Long}{long}',
+      'Statement and a long solution.',
+      '\\end{exercise}',
+    ].join('\n');
+    const records = [
+      '{1',
+      box('[', 6, [0, 0, 595, 842, 0]),
+      box('[', 6, [72, 72, 450, 700, 0]),
+      box('(', 2, [72, 100, 450, 8, 2]),
+      point('x', 2, 80, 100),
+      ')',
+      box('(', 5, [72, 500, 450, 380, 2]),
+      point('x', 5, 80, 500),
+      ')',
+      ']',
+      ']',
+      '}1',
+    ];
+    assert.deepStrictEqual(locate(source, records), [
+      [
+        'exercise',
+        'main.tex',
+        [{ page: 1, left: 70, top: 90, right: 524, bottom: 104 }],
+      ],
+    ]);
+  });
+
   test('places a diagram without text by its packaged box', () => {
     const source = [
       '\\begin{tikzpicture}',

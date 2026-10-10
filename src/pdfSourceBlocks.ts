@@ -8,6 +8,8 @@ import { readSynctex, SYNCTEX_UNIT, synctexPathForPdf } from './synctexIndex';
 const BLOCK_SOURCE_EXTENSIONS = new Set(['.tex', '.ltx', '.tikz']);
 const RECT_PADDING = 2;
 const MAX_BODY_SEARCH_DEPTH = 6;
+/** The largest statement box offered, as a fraction of the page body. */
+const MAX_STATEMENT_HEIGHT = 0.5;
 /** How far into the side margins block content may reach, in points. */
 const MARGIN_TOLERANCE = 24;
 
@@ -435,7 +437,18 @@ export function locatePdfSourceBlocks(
         right: round(extent.right + RECT_PADDING),
         bottom: round(extent.bottom + RECT_PADDING),
       }));
-    if (block.rects.length > 0) result.push(block);
+    if (block.rects.length === 0) continue;
+    // A statement box holding a long solution or proof is not a block.
+    if (
+      block.kind === 'statement' &&
+      (block.rects.length > 1 ||
+        (body &&
+          block.rects[0].bottom - block.rects[0].top >
+            MAX_STATEMENT_HEIGHT * (body.extent.bottom - body.extent.top)))
+    ) {
+      continue;
+    }
+    result.push(block);
   }
   return result;
 }

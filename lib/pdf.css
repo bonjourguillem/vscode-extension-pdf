@@ -219,15 +219,21 @@ body {
   mask-image: url(web/images/toolbarButton-build.svg);
 }
 
-/* Copy button for the LaTeX block under the pointer. */
+/* Copy button for the LaTeX block under the pointer. Kept faint so that
+   reading is undisturbed. */
+@keyframes latexBlockFadeIn {
+  from {
+    opacity: 0;
+  }
+}
+
 #latexBlockOutline {
   position: fixed;
   z-index: 9998;
   display: none;
   box-sizing: border-box;
-  border: 1px dashed rgba(66, 133, 244, 0.75);
+  border: 1px dashed rgba(66, 133, 244, 0.38);
   border-radius: 3px;
-  background: rgba(66, 133, 244, 0.05);
   pointer-events: none;
 }
 
@@ -235,6 +241,7 @@ body {
 #latexBlockCopy.visible,
 #latexBlockStatus.visible {
   display: block;
+  animation: latexBlockFadeIn 150ms ease-out;
 }
 
 #latexBlockCopy {
@@ -242,14 +249,14 @@ body {
   z-index: 9999;
   display: none;
   box-sizing: border-box;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   padding: 0;
-  border: 1px solid rgba(127, 127, 127, 0.55);
+  border: 1px solid rgba(127, 127, 127, 0.35);
   border-radius: 4px;
   color: var(--main-color);
   background: var(--body-bg-color);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+  opacity: 0.65;
   cursor: pointer;
 }
 
@@ -267,13 +274,15 @@ body {
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.2 3.2 6.8-7.4'/%3E%3C/svg%3E");
 }
 
-#latexBlockCopy:hover {
-  background: rgba(127, 127, 127, 0.18);
+#latexBlockCopy:hover,
+#latexBlockCopy:focus-visible,
+#latexBlockCopy.copied {
+  opacity: 1;
+  background: rgba(127, 127, 127, 0.15);
 }
 
 #latexBlockCopy.busy {
   cursor: progress;
-  opacity: 0.6;
 }
 
 #latexBlockStatus {
@@ -282,13 +291,13 @@ body {
   display: none;
   box-sizing: border-box;
   max-width: min(360px, calc(100vw - 16px));
-  padding: 3px 7px;
-  border: 1px solid rgba(127, 127, 127, 0.55);
+  padding: 1px 6px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
   border-radius: 4px;
   color: var(--main-color);
   background: var(--body-bg-color);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
-  font: 12px/1.35 system-ui, sans-serif;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+  font: 11px/1.4 system-ui, sans-serif;
   overflow-wrap: anywhere;
   pointer-events: none;
 }

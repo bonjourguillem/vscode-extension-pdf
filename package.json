@@ -2,7 +2,7 @@
   "name": "pdf-local",
   "displayName": "vscode-pdf (local sidebar fix)",
   "description": "Display pdf file in VSCode.",
-  "version": "1.6.7",
+  "version": "1.6.8",
   "publisher": "guillemmassague",
   "engines": {
     "vscode": "^1.134.0"
@@ -108,7 +108,7 @@
           "default": ""
         },
         "pdf-preview.blockCopy.enabled": {
-          "markdownDescription": "Show a copy button beside LaTeX blocks (displayed formulas, diagrams, listings, environments such as `exercise`, and `\\notetheorem`/`\\noteidea`) when the pointer is over them. The button copies the block's source followed by its `path:lines` reference. Requires SyncTeX data beside the PDF.",
+          "markdownDescription": "Show a copy button beside LaTeX blocks (displayed formulas, diagrams, tables, listings, `\\notetheorem`, `\\noteidea`, and statement environments such as `exercise`) when the pointer rests on them. The button, or a right-click on the block, copies the block's source followed by its `path:lines` reference. Requires SyncTeX data beside the PDF.",
           "type": "boolean",
           "default": true
         },

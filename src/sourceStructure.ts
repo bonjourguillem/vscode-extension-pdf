@@ -160,6 +160,9 @@ const blockDisplayEnvironments = new Set([
   'dgroup',
 ]);
 const blockDiagramEnvironments = new Set([...diagramEnvironments, 'tikzcd']);
+/** Environments whose contents are typeset verbatim. Only listings are
+ * blocks; the others are skipped.
+ */
 const verbatimEnvironments = new Set([
   'verbatim',
   'Verbatim',
@@ -168,33 +171,37 @@ const verbatimEnvironments = new Set([
   'comment',
   'filecontents',
 ]);
-/** Layout wrappers. Blocks inside them get buttons; the wrapper itself adds
- * nothing worth copying.
+const listingEnvironments = new Set([
+  'verbatim',
+  'Verbatim',
+  'lstlisting',
+  'minted',
+  'algorithmic',
+]);
+/** Tables, and `linearprogram`, which typesets a displayed linear program as
+ * a table.
  */
-const transparentEnvironments = new Set([
-  'document',
-  'center',
-  'flushleft',
-  'flushright',
-  'raggedright',
-  'raggedleft',
-  'minipage',
-  'multicols',
-  'scope',
-  'adjustbox',
-  'samepage',
-  'landscape',
-  'spacing',
-  'singlespace',
-  'onehalfspace',
-  'doublespace',
-  'tiny',
-  'scriptsize',
-  'footnotesize',
-  'small',
-  'normalsize',
-  'large',
-  'Large',
+const tableEnvironments = new Set([
+  'tabular',
+  'tabularx',
+  'tabulary',
+  'longtable',
+  'linearprogram',
+]);
+/** Boxed or headed statements. Formulas inside them are blocks too. Proofs,
+ * lists, solutions, figures, and other text environments are not blocks:
+ * they are usually long, and the formulas inside them have their own
+ * buttons.
+ */
+const statementEnvironments = new Set([
+  'exercise',
+  'theorem',
+  'lemma',
+  'proposition',
+  'corollary',
+  'definition',
+  'claim',
+  'conjecture',
 ]);
 
 /** Block macros and their number of mandatory brace arguments. */
@@ -204,11 +211,11 @@ export const DEFAULT_BLOCK_MACROS: Readonly<Record<string, number>> = {
 };
 
 export type SourceBlockKind =
-  'display' | 'diagram' | 'verbatim' | 'environment' | 'macro';
+  'display' | 'diagram' | 'table' | 'listing' | 'statement' | 'macro';
 
-/** A source unit typeset as one visual block, such as a displayed formula,
- * a diagram, or an `exercise` environment. Offsets span from the opening
- * delimiter to just after the closing one.
+/** A source unit typeset as one self-contained visual block: a displayed
+ * formula, diagram, table, listing, or statement box such as an `exercise`.
+ * Offsets span from the opening delimiter to just after the closing one.
  */
 export interface SourceBlock extends SourceLineRange {
   kind: SourceBlockKind;
@@ -219,9 +226,11 @@ export interface SourceBlock extends SourceLineRange {
 
 interface OpenBlock {
   name: string;
-  kind: SourceBlockKind | 'inline' | 'transparent';
+  kind: SourceBlockKind | 'inline' | 'other';
   start: number;
-  /** Nothing inside math, diagrams, or block macros is a separate block. */
+  /** Nothing inside formulas, diagrams, tables, or block macros is a
+   * separate block.
+   */
   leaf: boolean;
   block: boolean;
   /** Block macros close at the end of their last argument. */
@@ -278,12 +287,14 @@ function macroEnd(
   return index;
 }
 
-/** Every copyable block in a LaTeX source, ordered by position. Text
- * environments are containers, so a formula inside an exercise is a block of
- * its own. Displays, diagrams, and block macros are leaves: TeX typesets a
- * macro's arguments only after reading all of them, so SyncTeX cannot place
- * blocks inside them. Blocks before `\begin{document}` are ignored when the
- * file has one.
+/** Every copyable block in a LaTeX source, ordered by position: displayed
+ * formulas, diagrams, tables, listings, statement environments such as
+ * `exercise`, and block macros. Other environments, such as proofs and
+ * lists, are not blocks, but the blocks inside them are. A formula inside an
+ * exercise is a block of its own. Nothing inside a formula, diagram, table,
+ * or block macro is: TeX typesets a macro's arguments only after reading all
+ * of them, so SyncTeX cannot place blocks inside them. Blocks before
+ * `\begin{document}` are ignored when the file has one.
  */
 export function findSourceBlocks(
   source: string,
@@ -317,11 +328,7 @@ export function findSourceBlocks(
   const close = (index: number, end: number): void => {
     const frame = stack[index];
     stack.length = index;
-    if (
-      frame.block &&
-      frame.kind !== 'inline' &&
-      frame.kind !== 'transparent'
-    ) {
+    if (frame.block && frame.kind !== 'inline' && frame.kind !== 'other') {
       blocks.push({
         kind: frame.kind,
         name: frame.name,
@@ -429,9 +436,9 @@ export function findSourceBlocks(
         const end = source.indexOf(closing, tokens.lastIndex);
         if (end < 0) break;
         tokens.lastIndex = end + closing.length;
-        if (canOpenBlock) {
+        if (canOpenBlock && listingEnvironments.has(base)) {
           blocks.push({
-            kind: 'verbatim',
+            kind: 'listing',
             name,
             startLine: lineAt(start),
             endLine: lineAt(tokens.lastIndex - 1),
@@ -445,16 +452,20 @@ export function findSourceBlocks(
         ? 'display'
         : blockDiagramEnvironments.has(base)
           ? 'diagram'
-          : base === 'math'
-            ? 'inline'
-            : transparentEnvironments.has(base)
-              ? 'transparent'
-              : 'environment';
+          : tableEnvironments.has(base)
+            ? 'table'
+            : listingEnvironments.has(base)
+              ? 'listing'
+              : statementEnvironments.has(base)
+                ? 'statement'
+                : base === 'math'
+                  ? 'inline'
+                  : 'other';
       stack.push({
         name,
         kind,
         start,
-        leaf: kind === 'display' || kind === 'diagram' || kind === 'inline',
+        leaf: kind !== 'statement' && kind !== 'other',
         block: canOpenBlock,
       });
     } else if (

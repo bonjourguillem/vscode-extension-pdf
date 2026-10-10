@@ -310,7 +310,7 @@ function fixturePdf(pageCount, revision) {
     });
     await page.mouse.move(corner.x, corner.y, { steps: 3 });
     await page.locator('#latexBlockCopy').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#latexBlockCopy').getAttribute('title'), 'Copy LaTeX source: fixture.tex:3-5');
+    assert.equal(await page.locator('#latexBlockCopy').getAttribute('title'), 'Copy LaTeX source (or right-click the block): fixture.tex:3-5');
     const outline = await page.locator('#latexBlockOutline').boundingBox();
     assert.ok(outline.x < corner.x && corner.x < outline.x + outline.width, JSON.stringify({ outline, corner }));
     fs.writeFileSync(path.join(fixtureRoot, 'fixture.pdf'), fixturePdf(5, 1));
@@ -318,7 +318,7 @@ function fixturePdf(pageCount, revision) {
     await page.mouse.move(copyButton.x + 11, copyButton.y + 11, { steps: 5 });
     await page.mouse.click(copyButton.x + 11, copyButton.y + 11);
     await page.waitForFunction(() => receivedMessages.at(-1)?.type === 'source-block-result');
-    assert.equal(await page.evaluate(() => receivedMessages.at(-1).message), 'Copied lines 3-5');
+    assert.equal(await page.evaluate(() => receivedMessages.at(-1).message), 'Copied');
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()),
       sourceText.split('\n').slice(2).join('\n') + '\nfixture.tex:3-5');
     await page.locator('#latexBlockCopy.copied').waitFor();
@@ -336,6 +336,26 @@ function fixturePdf(pageCount, revision) {
     fs.utimesSync(path.join(fixtureRoot, 'fixture.pdf'), new Date(Date.now() + 10000), new Date(Date.now() + 10000));
     await page.mouse.move(10, 10);
     console.log('PASS a block whose source is newer than the PDF is not copied');
+
+    await page.evaluate(() => navigator.clipboard.writeText('before right-click'));
+    const resultCount = await page.evaluate(() => receivedMessages.length);
+    await page.mouse.click(corner.x, corner.y, { button: 'right' });
+    await page.waitForFunction(count => receivedMessages.length === count + 1, resultCount);
+    assert.equal(await page.evaluate(() => receivedMessages.at(-1).message), 'Copied');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()),
+      sourceText.split('\n').slice(2).join('\n') + '\nfixture.tex:3-5');
+    const copiedStatus = await page.locator('#latexBlockStatus').boundingBox();
+    assert.ok(Math.abs(copiedStatus.x - corner.x - 10) < 2 && Math.abs(copiedStatus.y - corner.y - 10) < 2,
+      JSON.stringify({ copiedStatus, corner }));
+    assert.equal(await page.locator('#latexBlockStatus').textContent(), 'Copied');
+    const contextMenuAllowed = point => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)
+      .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y })), point);
+    assert.equal(await contextMenuAllowed(corner), false, 'A right-click on a block must not open a menu');
+    await page.waitForFunction(count => receivedMessages.length === count + 2, resultCount);
+    assert.equal(await contextMenuAllowed({ x: corner.x - 150, y: corner.y }), true,
+      'A right-click outside blocks keeps its default behavior');
+    await page.mouse.move(10, 10);
+    console.log('PASS right-clicking a block copies it and says Copied beside the pointer');
 
     await page.evaluate(() => {
       const viewer = PDFViewerApplication.pdfViewer;

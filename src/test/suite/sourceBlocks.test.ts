@@ -28,7 +28,7 @@ Each edge contributes.`;
     assert.deepStrictEqual(summary(source), [['\\[', 2, 13]]);
   });
 
-  test('gives text environments and the blocks inside them buttons', () => {
+  test('gives statement boxes and the formulas inside them buttons', () => {
     const source = String.raw`\begin{exercise}{Greedy}{greedy}
 Prove that
 \[S_\ell=\{s_1,\ldots,s_\ell\}.\]
@@ -39,12 +39,35 @@ Prove that
     assert.deepStrictEqual(summary(source), [
       ['exercise', 1, 7],
       ['\\[', 3, 3],
-      ['itemize', 4, 6],
       ['$$', 5, 5],
     ]);
   });
 
-  test('makes block macros leaves and layout wrappers transparent', () => {
+  test('offers proofs, lists, and wrappers only through the blocks inside', () => {
+    const source = String.raw`\begin{proofsteps}
+\proofstep{Step}
+Text.
+\[a=b\]
+\end{proofsteps}
+\begin{itemize}
+  \item Item.
+\end{itemize}
+\begin{solution}
+\begin{tabular}{cc} $x$ & \begin{tabular}{c}y\end{tabular} \end{tabular}
+\end{solution}
+\begin{figure}
+\begin{linearprogram}{Maximise}{$x$}
+$x\leq1$
+\end{linearprogram}
+\end{figure}`;
+    assert.deepStrictEqual(summary(source), [
+      ['\\[', 4, 4],
+      ['tabular', 10, 10],
+      ['linearprogram', 13, 15],
+    ]);
+  });
+
+  test('makes block macros leaves and looks inside layout wrappers', () => {
     const source = String.raw`\notetheorem{Title}{thm:x}{Statement
 \[
 x
@@ -102,18 +125,20 @@ suite('Source block excerpts', () => {
   });
 
   test('keeps the first and last lines of a long block', () => {
-    const items = Array.from({ length: 38 }, (_, i) => `  \\item ${i + 1}`);
-    const source = ['\\begin{itemize}', ...items, '\\end{itemize}'].join('\n');
+    const rows = Array.from({ length: 38 }, (_, i) => `  ${i + 1} & x\\\\`);
+    const source = ['\\begin{tabular}{cc}', ...rows, '\\end{tabular}'].join(
+      '\n',
+    );
     const [block] = findSourceBlocks(source);
     const excerpt = sourceBlockExcerpt(source, block, 25);
     const lines = excerpt.text.split('\n');
     assert.strictEqual(lines.length, 25);
     assert.deepStrictEqual(lines.slice(11, 14), [
-      '  \\item 11',
+      '  11 & x\\\\',
       '  % ... 16 lines omitted ...',
-      '  \\item 28',
+      '  28 & x\\\\',
     ]);
-    assert.strictEqual(lines[24], '\\end{itemize}');
+    assert.strictEqual(lines[24], '\\end{tabular}');
     assert.strictEqual(excerpt.omittedLines, 16);
     assert.strictEqual(excerpt.endLine, 40);
     assert.strictEqual(

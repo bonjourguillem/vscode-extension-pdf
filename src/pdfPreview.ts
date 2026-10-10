@@ -605,15 +605,11 @@ export class PdfPreview extends Disposable {
           },
         ]),
       );
-      const lines =
-        block.startLine === block.endLine
-          ? `line ${block.startLine}`
-          : `lines ${block.startLine}-${block.endLine}`;
       post(
         true,
         excerpt.omittedLines > 0
-          ? `Copied ${lines} (${excerpt.omittedLines} middle lines omitted)`
-          : `Copied ${lines}`,
+          ? `Copied (${excerpt.omittedLines} lines omitted)`
+          : 'Copied',
       );
     } catch (error) {
       post(
