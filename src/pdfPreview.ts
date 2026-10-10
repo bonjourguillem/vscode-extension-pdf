@@ -7,7 +7,11 @@ import { PdfFileChangeCoordinator } from './pdfFileChangeCoordinator';
 import { PdfFreshnessTracker } from './pdfFreshness';
 import { isPdfFileReady } from './pdfFileReady';
 import { locatePdfSourceBlocks, PdfSourceBlock } from './pdfSourceBlocks';
-import { findSourceBlocks, sourceBlockExcerpt } from './sourceStructure';
+import {
+  findSourceBlocks,
+  SourceBlock,
+  sourceBlockExcerpt,
+} from './sourceStructure';
 import {
   formatSourceReferences,
   PdfSourceProbe,
@@ -72,6 +76,7 @@ export class PdfPreview extends Disposable {
           sourceKind?: unknown;
           compiledSelection?: import('./compiledSourceMap').CompiledSourceSelection;
           blockId?: unknown;
+          toBlockId?: unknown;
         };
         switch (received.type) {
           case 'reopen-as-text': {
@@ -528,6 +533,9 @@ export class PdfPreview extends Disposable {
       }
     }
     this._sourceBlocks = blocks;
+    // Files and source offsets let the webview find the blocks between the
+    // two ends of a Shift+drag.
+    const files = [...new Set(blocks.map((block) => block.filePath))];
     this.webviewEditor.webview.postMessage({
       type: 'source-blocks',
       blocks: blocks.map((block, id) => ({
@@ -537,14 +545,21 @@ export class PdfPreview extends Disposable {
             ? block.startLine
             : `${block.startLine}-${block.endLine}`
         }`,
+        file: files.indexOf(block.filePath),
+        start: block.startOffset,
+        end: block.endOffset,
         rects: block.rects,
       })),
     });
   }
 
+  /** Copy one block, or with `toBlockId` the source from the earlier of two
+   * blocks to the end of the later one, as chosen by a Shift+drag.
+   */
   private async copySourceBlock(message: {
     requestId?: unknown;
     blockId?: unknown;
+    toBlockId?: unknown;
   }): Promise<void> {
     const requestId =
       typeof message.requestId === 'string' ? message.requestId : '';
@@ -558,35 +573,52 @@ export class PdfPreview extends Disposable {
       });
     };
     try {
-      const block =
-        typeof message.blockId === 'number'
-          ? this._sourceBlocks[message.blockId]
-          : undefined;
-      if (!block) {
+      const blockFor = (id: unknown): PdfSourceBlock | undefined =>
+        typeof id === 'number' ? this._sourceBlocks[id] : undefined;
+      const first = blockFor(message.blockId);
+      const last =
+        message.toBlockId === undefined ? first : blockFor(message.toBlockId);
+      if (!first || !last) {
         throw new Error(
           'This block is no longer available. Refresh the PDF and try again.',
         );
       }
-      const [sourceStats, pdfStats] = await Promise.all([
-        fs.promises.stat(block.filePath),
-        fs.promises.stat(this.resource.fsPath),
-      ]);
-      const source = await fs.promises.readFile(block.filePath, 'utf8');
-      // The PDF shows the source as it was compiled. A newer saved source
-      // may have moved or changed the block.
-      if (
-        sourceStats.mtimeMs > pdfStats.mtimeMs ||
-        !findSourceBlocks(source).some(
-          (current) =>
-            current.startOffset === block.startOffset &&
-            current.endOffset === block.endOffset &&
-            current.name === block.name,
-        )
-      ) {
+      if (first.filePath !== last.filePath) {
         throw new Error(
-          `Recompile the document ! ${block.displayPath} changed after this PDF was built. The clipboard was not changed.`,
+          'These blocks are in different files. Copy each one separately. The clipboard was not changed.',
         );
       }
+      const [sourceStats, pdfStats] = await Promise.all([
+        fs.promises.stat(first.filePath),
+        fs.promises.stat(this.resource.fsPath),
+      ]);
+      const source = await fs.promises.readFile(first.filePath, 'utf8');
+      // The PDF shows the source as it was compiled. A newer saved source
+      // may have moved or changed the blocks.
+      const current = findSourceBlocks(source);
+      const present = (block: PdfSourceBlock): boolean =>
+        current.some(
+          (candidate) =>
+            candidate.startOffset === block.startOffset &&
+            candidate.endOffset === block.endOffset &&
+            candidate.name === block.name,
+        );
+      if (
+        sourceStats.mtimeMs > pdfStats.mtimeMs ||
+        !present(first) ||
+        !present(last)
+      ) {
+        throw new Error(
+          `Recompile the document ! ${first.displayPath} changed after this PDF was built. The clipboard was not changed.`,
+        );
+      }
+      const [earlier, later] =
+        first.startOffset <= last.startOffset ? [first, last] : [last, first];
+      const block: SourceBlock = {
+        ...earlier,
+        endLine: Math.max(earlier.endLine, later.endLine),
+        endOffset: Math.max(earlier.endOffset, later.endOffset),
+      };
       const maxLines = vscode.workspace
         .getConfiguration('pdf-preview')
         .get<number>('blockCopy.maxLines', 25);
@@ -595,8 +627,8 @@ export class PdfPreview extends Disposable {
         formatSourceReferences([
           {
             matchKind: 'exact',
-            filePath: block.filePath,
-            displayPath: block.displayPath,
+            filePath: first.filePath,
+            displayPath: first.displayPath,
             startLine: excerpt.startLine,
             startColumn: excerpt.startColumn,
             endLine: excerpt.endLine,

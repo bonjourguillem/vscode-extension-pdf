@@ -85,9 +85,14 @@ function fixturePdf(pageCount, revision) {
     `h1,5:${unit(200)},${unit(280)}:${unit(100)}`,
     ']',
     '}1',
-    // Page 2 draws the same path; its packaged picture box locates the block.
+    // Page 2 draws the same text and path; its line box and packaged picture
+    // box locate the paragraph and the diagram blocks. The line box stays
+    // under a third of the tiny 50pt body box found on page 1.
     '{2',
     `[1,5:0,0:${unit(600)},${unit(900)},0`,
+    `(1,1:${unit(50)},${unit(200)}:${unit(350)},${unit(8)},${unit(2)}`,
+    `x1,1:${unit(50)},${unit(200)}`,
+    ')',
     `(1,5:${unit(200)},${unit(380)}:${unit(100)},${unit(50)},0`,
     ')',
     ']',
@@ -296,6 +301,7 @@ function fixturePdf(pageCount, revision) {
     sourceRequests.run(blockMessages, () => preview.sendSourceBlocks());
     const [sourceBlocks] = blockMessages.messages;
     assert.deepEqual(sourceBlocks.blocks.map(block => [block.label, block.rects]), [
+      ['fixture.tex:1', [{ page: 2, left: 48, top: 190, right: 402, bottom: 204 }]],
       ['fixture.tex:3-5', [{ page: 2, left: 198, top: 328, right: 302, bottom: 382 }]],
     ]);
     await page.evaluate(message => window.postMessage(message), sourceBlocks);
@@ -348,6 +354,40 @@ function fixturePdf(pageCount, revision) {
       'A click without Shift must not copy a block');
     await page.mouse.move(10, 10);
     console.log('PASS releasing Shift hides the blocks; a plain click copies nothing');
+
+    // Shift+drag from the text to the diagram copies both and what is between.
+    const text = await page.evaluate(() => {
+      const pageView = PDFViewerApplication.pdfViewer.getPageView(1);
+      const box = pageView.div.querySelector('.canvasWrapper').getBoundingClientRect();
+      const [x, y] = pageView.viewport.convertToViewportPoint(120, 705);
+      return { x: box.left + x, y: box.top + y };
+    });
+    await page.mouse.move(text.x, text.y);
+    await page.keyboard.down('Shift');
+    await page.locator('.latexBlockRegion.current').waitFor();
+    await page.mouse.down();
+    await page.mouse.move(corner.x, corner.y, { steps: 8 });
+    assert.equal(await page.locator('.latexBlockRegion.current').count(), 2,
+      'Both blocks in the dragged range are highlighted');
+    const rangeResults = await page.evaluate(() => receivedMessages.length);
+    await page.mouse.up();
+    await page.waitForFunction(count => receivedMessages.length === count + 1, rangeResults);
+    assert.equal(await page.evaluate(() => receivedMessages.at(-1).message), 'Copied');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), sourceText + '\nfixture.tex:1-5');
+    assert.deepEqual(await page.evaluate(() => {
+      const request = sentMessages.filter(message => message.type === 'copy-source-block').at(-1);
+      return [request.blockId === undefined, request.toBlockId === undefined];
+    }), [false, false]);
+    // Releasing on the block where the drag started copies that block only.
+    await page.mouse.move(text.x, text.y);
+    await page.mouse.down();
+    await page.mouse.move(text.x + 30, text.y, { steps: 3 });
+    await page.mouse.up();
+    await page.waitForFunction(count => receivedMessages.length === count + 2, rangeResults);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), sourceText.split('\n')[0] + '\nfixture.tex:1');
+    await page.keyboard.up('Shift');
+    await page.mouse.move(10, 10);
+    console.log('PASS Shift+drag across blocks copies the source range; a short drag copies one block');
 
     await page.evaluate(() => {
       const viewer = PDFViewerApplication.pdfViewer;

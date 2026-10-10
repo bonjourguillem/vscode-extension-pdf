@@ -38,7 +38,8 @@ It displays PDF files directly in Visual Studio Code.
   in the LaTeX source, including connectors without selectable text.
 - Hold <kbd>Shift</kbd> to outline the formulas, diagrams, tables, listings,
   statement boxes, paragraphs, and list items on the visible pages; <kbd>Shift</kbd>+click
-  copies one with its `path:lines` reference, without selecting text. Blocks longer
+  copies one with its `path:lines` reference, without selecting text, and
+  <kbd>Shift</kbd>+drag copies the source from one block to another. Copies longer
   than 25 lines keep their first and last lines. See
   [Copying a whole block](docs/synctex-source-actions.md#copying-a-whole-block).
 - Show **Recompile the document !** in the toolbar when saved build

@@ -41,8 +41,20 @@ environment, point navigation opens a labeled approximate source location.
 Hold <kbd>Shift</kbd> over the PDF to outline every block on the visible pages; the
 block under the pointer is highlighted. <kbd>Shift</kbd>+click copies it: the block's
 complete source followed by its `path:start-end` reference, without selecting
-anything. A small **Copied** appears beside the pointer. Without Shift nothing is
-shown, and Shift pressed together with another key, as in
+anything. A small **Copied** appears beside the pointer.
+
+To copy several adjacent blocks at once, hold Shift, press on the first block, drag
+to the last one, and release. The blocks in the range are highlighted while you
+drag, and the viewer scrolls when the pointer nears its top or bottom edge. The copy
+is the source from the start of the first block to the end of the last, including
+whatever lies between, such as a heading, followed by one `path:start-end`
+reference. Each end takes the largest block that does not also contain the other
+end: from a formula in one paragraph to another paragraph, both whole paragraphs
+are copied. Releasing on the starting block copies only that block; dragging
+upward works the same way. Press <kbd>Escape</kbd> to cancel. Blocks from two
+different files cannot be copied together.
+
+Without Shift nothing is shown, and Shift pressed together with another key, as in
 <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>, does not show blocks. A Shift+click
 outside every block extends the text selection as usual.
 

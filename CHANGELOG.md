@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.11 (2026/10/10)
+
+- Copy several adjacent blocks with Shift+drag: press on the first block, drag to
+  the last, and release. The range is highlighted while dragging, the viewer
+  scrolls near its edges, and the copy is the source from the first block's start
+  to the last block's end with one `path:start-end` reference. Each end takes the
+  largest block that does not contain the other end. Escape cancels; blocks from
+  different files are refused.
+
 ## 1.6.10 (2026/10/10)
 
 - Add **Build Current LaTeX Document**, bound to <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>
