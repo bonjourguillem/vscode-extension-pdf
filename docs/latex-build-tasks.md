@@ -17,6 +17,24 @@ and completed PDF trailer are checked before reloading; the toolbar reports when
 the output is unavailable. Page, zoom and scroll are restored after the new PDF
 loads, even if its fingerprint or page sizes changed.
 
+## Building the current document
+
+<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>
+on Windows and Linux) runs **PDF Preview: Build Current LaTeX Document**. It builds:
+
+- in the PDF viewer, the task whose output is the displayed PDF, like the toolbar's
+  Recompile icon;
+- in a `.tex`, `.ltx`, `.sty`, `.cls`, or `.tikz` editor, the task whose `.tex`
+  argument is that file. For an included file such as a lecture or a style, it runs
+  the task whose PDF was built from the file, according to the PDF's `.fls`
+  recorder or SyncTeX inputs. When several PDFs were, it prefers the default build
+  task, and otherwise asks.
+
+Elsewhere, including the terminal, the shortcut keeps VS Code's **Run Build Task**.
+The build uses saved files: save edits first. A user keybinding for the same keys
+overrides the extension's, so remove any older `cmd+shift+b` entry from
+`keybindings.json`.
+
 ## Trigger conditions
 
 All of the following must be true:

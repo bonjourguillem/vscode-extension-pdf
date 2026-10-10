@@ -2,7 +2,7 @@
   "name": "pdf-local",
   "displayName": "vscode-pdf (local sidebar fix)",
   "description": "Display pdf file in VSCode.",
-  "version": "1.6.9",
+  "version": "1.6.10",
   "publisher": "guillemmassague",
   "engines": {
     "vscode": "^1.134.0"
@@ -37,6 +37,11 @@
         "command": "pdf.preview.refresh",
         "title": "Refresh PDF",
         "category": "PDF Preview"
+      },
+      {
+        "command": "pdf.preview.buildDocument",
+        "title": "Build Current LaTeX Document",
+        "category": "PDF Preview"
       }
     ],
     "keybindings": [
@@ -45,6 +50,12 @@
         "key": "ctrl+r",
         "mac": "cmd+r",
         "when": "activeCustomEditorId == pdf.preview"
+      },
+      {
+        "command": "pdf.preview.buildDocument",
+        "key": "ctrl+shift+b",
+        "mac": "cmd+shift+b",
+        "when": "!terminalFocus && (activeCustomEditorId == pdf.preview || editorLangId == latex || resourceExtname =~ /^\\.(tex|ltx|sty|cls|tikz)$/)"
       }
     ],
     "customEditors": [

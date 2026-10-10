@@ -111,6 +111,30 @@ async function runInsideHost() {
     assert.equal(await mainDone, 0)
     assert.deepEqual(reveals, [expected, path.join(root, 'main.pdf')])
 
+    // Build Current LaTeX Document (Cmd+Shift+B) from the source editor and
+    // from the PDF preview.
+    const taskEnd = name => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${name} timed out`)), 15000)
+      const subscription = vscode.tasks.onDidEndTaskProcess(event => {
+        if (event.execution.task.name === name) {
+          clearTimeout(timer)
+          subscription.dispose()
+          resolve(event.exitCode)
+        }
+      })
+      subscriptions.push(subscription)
+    })
+    await vscode.window.showTextDocument(document)
+    let built = taskEnd('LaTeX: Build current document')
+    await vscode.commands.executeCommand('pdf.preview.buildDocument')
+    assert.equal(await built, 0)
+    await vscode.commands.executeCommand('vscode.openWith',
+      vscode.Uri.file(path.join(root, 'main.pdf')), 'pdf.preview')
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    built = taskEnd('LaTeX: Build main document')
+    await vscode.commands.executeCommand('pdf.preview.buildDocument')
+    assert.equal(await built, 0)
+
     fs.writeFileSync(path.join(root, '..', 'result.json'),
       JSON.stringify({ inference, events, reveals }, null, 2))
   } finally {
@@ -135,6 +159,7 @@ async function main() {
     for (const source of ['main.tex', 'Lecture01/lecture01.tex']) {
       fs.writeFileSync(path.join(root, 'workspace', source), 'Temporary task fixture.\n')
     }
+    fs.writeFileSync(path.join(root, 'workspace', 'main.pdf'), '%PDF-1.4\n%%EOF\n')
     const tasksFile = argument('--tasks')
     const tasks = tasksFile ? fs.readFileSync(tasksFile, 'utf8') : JSON.stringify({
       version: '2.0.0',
@@ -172,7 +197,7 @@ async function main() {
       ],
     })
     process.stdout.write(`${fs.readFileSync(path.join(root, 'result.json'), 'utf8')}\n`)
-    process.stdout.write('Task inference and successful-build preview restoration passed.\n')
+    process.stdout.write('Task inference, successful-build preview restoration, and Build Current LaTeX Document passed.\n')
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

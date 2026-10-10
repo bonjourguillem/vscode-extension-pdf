@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.10 (2026/10/10)
+
+- Add **Build Current LaTeX Document**, bound to <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>
+  in the PDF viewer and in LaTeX source editors. It builds the displayed PDF, or
+  the PDF the active source belongs to: the task compiling the file, or else the
+  task whose PDF recorded the file as an input, such as notes including a lecture.
+  Elsewhere the shortcut keeps VS Code's Run Build Task.
+
 ## 1.6.9 (2026/10/10)
 
 - Show LaTeX blocks only while Shift is held: all blocks on the visible pages are

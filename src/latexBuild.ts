@@ -127,14 +127,21 @@ function stripOuterQuotes(value: string): string {
   return value;
 }
 
-export function inferLatexOutputPdf(
+interface LatexTaskTarget {
+  /** The `.tex` file the task compiles, when its arguments name it. */
+  source?: string;
+  output?: vscode.Uri;
+}
+
+function inferLatexTask(
   task: vscode.Task,
   sourceFile?: vscode.Uri,
-): vscode.Uri | undefined {
+): LatexTaskTarget {
   const workspaceFolder = getTaskWorkspaceFolder(task);
   const outputs = vscode.workspace
     .getConfiguration('pdf-preview', workspaceFolder?.uri)
     .get<Record<string, string>>('taskOutputs', {});
+  const inferred = inferProcessTarget(task, workspaceFolder, sourceFile);
   if (Object.prototype.hasOwnProperty.call(outputs, task.name)) {
     const output = outputs[task.name];
     const pdfPath =
@@ -144,14 +151,25 @@ export function inferLatexOutputPdf(
             workspaceFolder?.uri.fsPath,
           )
         : undefined;
-    return pdfPath && /\.pdf$/i.test(pdfPath)
-      ? vscode.Uri.file(pdfPath)
-      : undefined;
+    return {
+      source: inferred.source,
+      output:
+        pdfPath && /\.pdf$/i.test(pdfPath)
+          ? vscode.Uri.file(pdfPath)
+          : undefined,
+    };
   }
+  return inferred;
+}
 
+function inferProcessTarget(
+  task: vscode.Task,
+  workspaceFolder: vscode.WorkspaceFolder | undefined,
+  sourceFile: vscode.Uri | undefined,
+): LatexTaskTarget {
   const execution = task.execution;
   if (!(execution instanceof vscode.ProcessExecution)) {
-    return undefined;
+    return {};
   }
 
   const compiler = path
@@ -163,7 +181,7 @@ export function inferLatexOutputPdf(
     .replace(/\.exe$/i, '')
     .toLowerCase();
   if (!supportedCompilers.has(compiler) && compiler !== 'node') {
-    return undefined;
+    return {};
   }
 
   const args = execution.args.map((arg) =>
@@ -182,18 +200,21 @@ export function inferLatexOutputPdf(
       path.basename(args[0]) !== 'build.cjs' ||
       path.basename(path.dirname(args[0])) !== 'source-tracking'
     )
-      return undefined;
+      return {};
     const root = resolvePath(findOptionValue(args, ['--root']), cwd);
     const entry = findOptionValue(args, ['--entry']) || 'main.tex';
     const output = findOptionValue(args, ['--output']);
-    if (!root || !entry.endsWith('.tex')) return undefined;
+    if (!root || !entry.endsWith('.tex')) return {};
     const pdf = resolvePath(output || entry.slice(0, -4) + '.pdf', root);
-    return pdf ? vscode.Uri.file(pdf) : undefined;
+    return {
+      source: resolvePath(entry, root),
+      output: pdf ? vscode.Uri.file(pdf) : undefined,
+    };
   }
   const texArgument = findLastTexArgument(args);
   const texPath = texArgument ? resolvePath(texArgument, cwd) : undefined;
   if (!texPath) {
-    return undefined;
+    return {};
   }
 
   const outputBase =
@@ -210,37 +231,48 @@ export function inferLatexOutputPdf(
     ? resolvePath(outputDirectoryArgument, outputBase)
     : outputBase;
   if (!outputDirectory) {
-    return undefined;
+    return { source: texPath };
   }
 
   const jobName = findOptionValue(args, ['-jobname', '--jobname']);
   if (jobName && /\$\{[^}]+\}/u.test(jobName)) {
-    return undefined;
+    return { source: texPath };
   }
   const outputName = jobName
     ? `${path.basename(jobName)}.pdf`
     : `${path.basename(texPath, path.extname(texPath))}.pdf`;
 
-  return vscode.Uri.file(path.resolve(outputDirectory, outputName));
+  return {
+    source: texPath,
+    output: vscode.Uri.file(path.resolve(outputDirectory, outputName)),
+  };
 }
 
-/** Start the configured task which actually produces this PDF. File-dependent
- * tasks are not guessed from the active editor: that editor is now the PDF.
+export function inferLatexOutputPdf(
+  task: vscode.Task,
+  sourceFile?: vscode.Uri,
+): vscode.Uri | undefined {
+  return inferLatexTask(task, sourceFile).output;
+}
+
+/** Run one of the tasks producing these PDFs: the unique default one, or
+ * the user's choice. A build of the same PDF already running is not started
+ * again. Compilation uses saved files.
  */
-export async function recompilePdf(resource: vscode.Uri): Promise<void> {
-  const matches = (task: vscode.Task): boolean =>
-    inferLatexOutputPdf(task)?.fsPath === resource.fsPath;
-  if (vscode.tasks.taskExecutions.some((running) => matches(running.task))) {
+async function runLatexTask(
+  candidates: vscode.Task[],
+  outputs: ReadonlySet<string>,
+  placeHolder: string,
+): Promise<void> {
+  const running = (): boolean =>
+    vscode.tasks.taskExecutions.some((execution) =>
+      outputs.has(inferLatexOutputPdf(execution.task)?.fsPath ?? ''),
+    );
+  if (running()) {
     void vscode.window.showInformationMessage(
       'This PDF is already being compiled.',
     );
     return;
-  }
-  const candidates = (await vscode.tasks.fetchTasks()).filter(matches);
-  if (!candidates.length) {
-    throw new Error(
-      'No LaTeX build task targets this PDF. Map its task label to the output PDF in pdf-preview.taskOutputs, or configure a direct compiler process task with an explicit .tex input and output path; ${file} refers to the active PDF here.',
-    );
   }
   const defaults = candidates.filter((task) => task.group?.isDefault);
   const preferred = defaults.length === 1 ? defaults : candidates;
@@ -253,7 +285,7 @@ export async function recompilePdf(resource: vscode.Uri): Promise<void> {
               label: candidate.name,
               task: candidate,
             })),
-            { placeHolder: 'Choose the LaTeX task to recompile this PDF' },
+            { placeHolder },
           )
         )?.task;
   if (!task) return;
@@ -268,9 +300,61 @@ export async function recompilePdf(resource: vscode.Uri): Promise<void> {
     );
   }
   // Another request may have started the build while a picker was open.
-  if (!vscode.tasks.taskExecutions.some((running) => matches(running.task))) {
+  if (!running()) {
     await vscode.tasks.executeTask(task);
   }
+}
+
+/** Start the configured task which actually produces this PDF. File-dependent
+ * tasks are not guessed from the active editor: that editor is now the PDF.
+ */
+export async function recompilePdf(resource: vscode.Uri): Promise<void> {
+  const candidates = (await vscode.tasks.fetchTasks()).filter(
+    (task) => inferLatexOutputPdf(task)?.fsPath === resource.fsPath,
+  );
+  if (!candidates.length) {
+    throw new Error(
+      'No LaTeX build task targets this PDF. Map its task label to the output PDF in pdf-preview.taskOutputs, or configure a direct compiler process task with an explicit .tex input and output path; ${file} refers to the active PDF here.',
+    );
+  }
+  await runLatexTask(
+    candidates,
+    new Set([resource.fsPath]),
+    'Choose the LaTeX task to recompile this PDF',
+  );
+}
+
+/** Build the PDF a LaTeX source file belongs to: the task compiling this
+ * file, or else every task whose PDF was built from it, such as the notes
+ * that include a lecture file. Returns false when no task matches.
+ */
+export async function buildLatexSource(
+  source: vscode.Uri,
+  dependsOn: (pdf: vscode.Uri, sourcePath: string) => Promise<boolean>,
+): Promise<boolean> {
+  const targets = (await vscode.tasks.fetchTasks())
+    .map((task) => ({ task, ...inferLatexTask(task, source) }))
+    .filter(
+      (target): target is typeof target & { output: vscode.Uri } =>
+        target.output !== undefined,
+    );
+  const sourcePath = path.resolve(source.fsPath);
+  let candidates = targets.filter(
+    (target) => target.source && path.resolve(target.source) === sourcePath,
+  );
+  if (!candidates.length) {
+    const depends = await Promise.all(
+      targets.map((target) => dependsOn(target.output, sourcePath)),
+    );
+    candidates = targets.filter((_, index) => depends[index]);
+  }
+  if (!candidates.length) return false;
+  await runLatexTask(
+    candidates.map((target) => target.task),
+    new Set(candidates.map((target) => target.output.fsPath)),
+    `Choose the LaTeX task to build ${path.basename(sourcePath)}`,
+  );
+  return true;
 }
 
 export function registerLatexBuildTerminalHandling(

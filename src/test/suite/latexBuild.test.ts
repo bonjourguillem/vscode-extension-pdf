@@ -145,6 +145,14 @@ suite('LaTeX build preview restoration', () => {
         exported.recompilePdf(
           fileUri(`${workspacePath}/main.pdf`) as vscode.Uri,
         ),
+      build: (source: string, dependencies: Record<string, string[]> = {}) =>
+        exported.buildLatexSource(
+          fileUri(`${workspacePath}/${source}`) as vscode.Uri,
+          (pdf, sourcePath) =>
+            Promise.resolve(
+              (dependencies[pdf.fsPath] ?? []).includes(sourcePath),
+            ),
+        ),
       commands,
       revealed,
       open,
@@ -288,6 +296,54 @@ suite('LaTeX build preview restoration', () => {
     assert.strictEqual(h.control.saveBeforeRun, 'never');
     await h.recompile();
     assert.strictEqual(h.control.settingsUpdates, 1);
+  });
+
+  test('Build runs the task compiling the active source file', async () => {
+    const h = harness();
+    const notes = h.task(['${workspaceFolder}/main.tex']);
+    notes.group = { isDefault: true } as vscode.TaskGroup;
+    const homework = h.task(['${workspaceFolder}/HW1/solution.tex']);
+    h.available.push(notes, homework);
+    assert.strictEqual(await h.build('HW1/solution.tex'), true);
+    assert.deepStrictEqual(h.executed, [homework]);
+  });
+
+  test('Build runs the task whose PDF includes the active source file', async () => {
+    const h = harness();
+    const notes = h.task(['${workspaceFolder}/main.tex']);
+    const homework = h.task(['${workspaceFolder}/HW1/solution.tex']);
+    h.available.push(notes, homework);
+    const lecture = '/workspace/Algorithms/Lecture01/lecture01.tex';
+    const style = '/workspace/Algorithms/style.sty';
+    const dependencies = {
+      '/workspace/Algorithms/main.pdf': [lecture, style],
+      '/workspace/Algorithms/solution.pdf': [style],
+    };
+    assert.strictEqual(
+      await h.build('Lecture01/lecture01.tex', dependencies),
+      true,
+    );
+    assert.deepStrictEqual(h.executed, [notes]);
+    // A shared style belongs to several PDFs: prefer the default task.
+    notes.group = { isDefault: true } as vscode.TaskGroup;
+    assert.strictEqual(await h.build('style.sty', dependencies), true);
+    assert.deepStrictEqual(h.executed, [notes, notes]);
+    assert.strictEqual(h.control.pickCalls, 0);
+  });
+
+  test('Build compiles the active file with a current-file task', async () => {
+    const h = harness();
+    const current = h.task(['${file}'], '${fileDirname}');
+    h.available.push(current);
+    assert.strictEqual(await h.build('notes/draft.tex'), true);
+    assert.deepStrictEqual(h.executed, [current]);
+  });
+
+  test('Build reports a source no task compiles', async () => {
+    const h = harness();
+    h.available.push(h.task(['${workspaceFolder}/main.tex']));
+    assert.strictEqual(await h.build('scratch.tex'), false);
+    assert.strictEqual(h.executed.length, 0);
   });
 
   test('resolves this workspace main and current-document task variables', () => {
