@@ -131,7 +131,7 @@ available with an approximate label. Source selection caches are invalidated on
 source edits and PDF reloads, including changes during an asynchronous lookup.
 
 The viewer keeps its rendered page when a compiler temporarily deletes or truncates
-the output. It reloads completed output and restores page, zoom, rotation and scroll.
+the output. It reloads completed output and restores page, zoom and scroll.
 Successful recognized VS Code build tasks reveal the existing PDF tab. See
 [build task configuration](latex-build-tasks.md).
 

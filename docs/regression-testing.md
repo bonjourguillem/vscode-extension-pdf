@@ -36,12 +36,13 @@ formatting and the source reference, making it distinct from rendered PDF text.
 Coverage includes focus retention, repeated copying, unchanged clipboard on an
 unverified match, explicit PDF-text copying, Alt+click diagram navigation, readable
 errors, stale toolbar messages, Shift-mode block outlines, Shift+click copying
-of a text-free diagram, Shift+drag copying of a paragraph-to-diagram range (including refusing a source saved after the PDF), and view
-restoration after
-changed fingerprints,
-mixed page sizes, webview recreation, failed reloads, and fewer pages. This is not
-a substitute for platform-specific VS Code clipboard integration; that limitation
-is separate from the tested frontend/backend action flow.
+of a text-free diagram, Shift+drag copying of a paragraph-to-diagram range
+(including refusing a source saved after the PDF), the Tools menu above the block
+outlines, ignored rotation shortcuts, and view restoration after changed
+fingerprints, mixed page sizes, webview recreation, failed reloads, and fewer
+pages. This is not a substitute for platform-specific VS Code clipboard
+integration; that limitation is separate from the tested frontend/backend action
+flow.
 
 The suite also compiles a real LaTeX `animate`/TikZ fixture and confirms that its
 visible annotation frame advances during autoplay. See the

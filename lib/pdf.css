@@ -34,6 +34,16 @@ body {
   display: none !important;
 }
 
+/* Pages stay upright, so the Tools menu has no rotation items. Separators
+   that would only frame hidden items are hidden with them. */
+#pageRotateCw,
+#pageRotateCcw,
+#pageRotateCcw + .horizontalToolbarSeparator,
+#secondaryToolbarButtonContainer > .visibleMediumView + .horizontalToolbarSeparator,
+#viewBookmarkSeparator {
+  display: none !important;
+}
+
 #latexSourceActions {
   position: fixed;
   z-index: 10000;
@@ -118,7 +128,8 @@ body {
   display: none;
 }
 
-/* Keep the document controls compact so the PDF gets more vertical space. */
+/* Keep the document controls compact so the PDF gets more vertical space.
+   Labeled buttons are Tools menu items and keep their full width. */
 :root {
   --pdf-preview-toolbar-height: 20px;
 }
@@ -141,7 +152,7 @@ body {
   top: var(--pdf-preview-toolbar-height);
 }
 
-#toolbarViewer .toolbarButton,
+#toolbarViewer .toolbarButton:not(.labeled),
 #toolbarSidebar .toolbarButton,
 #toolbarViewer .dropdownToolbarButton {
   width: 18px;
@@ -150,7 +161,7 @@ body {
   padding: 0;
 }
 
-#toolbarViewer .toolbarButton::before,
+#toolbarViewer .toolbarButton:not(.labeled)::before,
 #toolbarSidebar .toolbarButton::before,
 #toolbarViewer .dropdownToolbarButton::after {
   top: 3px;
@@ -220,10 +231,11 @@ body {
 }
 
 /* While Shift is held, LaTeX blocks are outlined; the one under the pointer
-   is highlighted and Shift+click copies it. */
+   is highlighted and Shift+click copies it. The outlines sit above the pages
+   (z-index 0) and below the toolbar and its menus (z-index 2). */
 #latexBlockLayer {
   position: fixed;
-  z-index: 9998;
+  z-index: 1;
   display: none;
   overflow: hidden;
   pointer-events: none;

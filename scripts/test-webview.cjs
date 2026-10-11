@@ -389,6 +389,50 @@ function fixturePdf(pageCount, revision) {
     await page.mouse.move(10, 10);
     console.log('PASS Shift+drag across blocks copies the source range; a short drag copies one block');
 
+    // The Tools menu keeps full-width items above the block outlines, and
+    // Shift+clicking an item over a block runs the item instead of copying.
+    await page.evaluate(() => { PDFViewerApplication.pdfViewer.currentScaleValue = '2'; });
+    await page.waitForTimeout(200);
+    await page.evaluate(() => window.postMessage({ type: 'source-blocks', blocks: [{
+      id: 'page', label: 'fixture.tex:1-5', file: 'fixture.tex', start: 1, end: 5,
+      rects: [{ page: 2, left: 0, top: 0, right: 600, bottom: 900 }],
+    }] }));
+    await page.locator('#secondaryToolbarToggleButton').click();
+    await page.locator('#secondaryToolbar').waitFor({ state: 'visible' });
+    const menuItem = await page.locator('#firstPage').boundingBox();
+    assert.ok(menuItem.width > 150 && menuItem.height >= 20, JSON.stringify(menuItem));
+    assert.equal(await page.locator('#firstPage span').evaluate(span => span.getClientRects().length), 1,
+      'A menu label must stay on one line');
+    assert.equal(await page.locator('#pageRotateCw').isVisible(), false);
+    assert.equal(await page.locator('#pageRotateCcw').isVisible(), false);
+    await page.keyboard.down('Shift');
+    await page.locator('.latexBlockRegion').first().waitFor();
+    assert.ok(Number(await page.locator('#latexBlockLayer').evaluate(layer => getComputedStyle(layer).zIndex)) <
+      Number(await page.locator('.toolbar').evaluate(toolbar => getComputedStyle(toolbar).zIndex)),
+      'Block outlines must stay below the toolbar menus');
+    await page.locator('#viewerContainer').screenshot({ path: path.join(os.tmpdir(), 'pdf-tools-menu.png') });
+    const menuCopies = await page.evaluate(() => sentMessages.filter(message => message.type === 'copy-source-block').length);
+    await page.mouse.click(menuItem.x + menuItem.width / 2, menuItem.y + menuItem.height / 2);
+    await page.waitForFunction(() => PDFViewerApplication.page === 1);
+    assert.equal(await page.evaluate(() => sentMessages.filter(message => message.type === 'copy-source-block').length), menuCopies,
+      'Shift+clicking a menu item must not copy the block beneath it');
+    await page.keyboard.up('Shift');
+    await page.evaluate(message => window.postMessage(message), sourceBlocks);
+    console.log('PASS Tools menu shows full-width items above block outlines, without rotation');
+
+    // R and Shift+R reach PDF.js's keyboard handler but leave pages upright.
+    await page.mouse.click(10, 300);
+    await page.keyboard.press('h');
+    await page.waitForFunction(() => PDFViewerApplication.pdfCursorTools.activeTool === 1);
+    for (const key of ['r', 'Shift+R']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(100);
+      assert.equal(await page.evaluate(() => PDFViewerApplication.pdfViewer.pagesRotation), 0, `${key} rotated the pages`);
+    }
+    await page.keyboard.press('s');
+    await page.waitForFunction(() => PDFViewerApplication.pdfCursorTools.activeTool === 0);
+    console.log('PASS R and Shift+R do not rotate pages');
+
     await page.evaluate(() => {
       const viewer = PDFViewerApplication.pdfViewer;
       viewer.currentScaleValue = '1.25';
@@ -467,6 +511,23 @@ function fixturePdf(pageCount, revision) {
       assert.equal(refreshedView.scaleValue, scaleValue, 'Refresh must preserve named zoom modes and numeric factors');
     }
     console.log('PASS refresh preserves actual 100%, 200%, and page-width zoom');
+
+    // A rotation saved by version 1.6.11 or PDF.js's view history is undone on
+    // recreation. The listener runs after the viewer saves its state.
+    await page.evaluate(() => {
+      PDFViewerApplication.pdfViewer.pagesRotation = 90;
+      window.addEventListener('pagehide', () => {
+        const state = JSON.parse(sessionStorage.getItem('webview-state'));
+        state.view.rotation = 90;
+        sessionStorage.setItem('webview-state', JSON.stringify(state));
+      });
+    });
+    await page.waitForTimeout(300);
+    await page.reload();
+    await page.waitForFunction(() => window.PDFViewerApplication?.pdfDocument && PDFViewerApplication.isInitialViewSet);
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => PDFViewerApplication.pdfViewer.pagesRotation), 0);
+    console.log('PASS webview recreation shows pages upright after a stored rotation');
 
     const animationSource = String.raw`\documentclass{article}
 \usepackage[paperwidth=7cm,paperheight=4cm,margin=5mm]{geometry}

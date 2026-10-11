@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.12 (2026/10/11)
+
+- Remove page rotation. <kbd>R</kbd> and <kbd>Shift</kbd>+<kbd>R</kbd> no longer
+  rotate the pages, the Tools menu has no rotation items, and a rotation saved by
+  an earlier version is undone when the PDF opens.
+- Fix the Tools menu (**»**): the compact toolbar squeezed its items to button
+  width, so each label broke into single letters. Separators around hidden items
+  are hidden too.
+- Draw block outlines below the toolbar and its menus. Shift+clicking a menu item
+  runs the item instead of copying the block beneath it.
+
 ## 1.6.11 (2026/10/10)
 
 - Copy several adjacent blocks with Shift+drag: press on the first block, drag to

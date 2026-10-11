@@ -10,11 +10,13 @@ It displays PDF files directly in Visual Studio Code.
 - Add a **Refresh PDF** toolbar button and command.
 - Show a small **Recompile** icon beside Refresh only when saved build inputs are newer than the PDF. It runs the matching task without saving editor changes.
 - Bind refresh to <kbd>Cmd+R</kbd> on macOS and <kbd>Ctrl+R</kbd> on Windows and Linux.
+- Keep pages upright: PDF.js's <kbd>R</kbd> and <kbd>Shift+R</kbd> rotation shortcuts
+  and the Tools menu's rotation items are removed.
 - Build the current document with <kbd>Cmd+Shift+B</kbd> (<kbd>Ctrl+Shift+B</kbd>):
   the displayed PDF, or the PDF a `.tex` or style file belongs to, including files
   included by a larger document. See
   [Building the current document](docs/latex-build-tasks.md#building-the-current-document).
-- Preserve the current page, zoom, rotation, display mode, and scroll position when refreshing.
+- Preserve the current page, zoom, display mode, and scroll position when refreshing.
 - Restore that view after recompilation or webview recreation, including changed
   PDF fingerprints and page sizes. Keep the rendered PDF open during temporary
   deletion or incomplete compiler output.
