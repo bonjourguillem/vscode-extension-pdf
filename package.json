@@ -2,7 +2,7 @@
   "name": "pdf-local",
   "displayName": "vscode-pdf (local sidebar fix)",
   "description": "Display pdf file in VSCode.",
-  "version": "1.6.12",
+  "version": "1.6.13",
   "publisher": "guillemmassague",
   "engines": {
     "vscode": "^1.134.0"
@@ -119,7 +119,7 @@
           "default": ""
         },
         "pdf-preview.blockCopy.enabled": {
-          "markdownDescription": "While Shift is held, outline LaTeX blocks (displayed formulas, diagrams, tables, listings, `\\notetheorem`, `\\noteidea`, statement environments such as `exercise`, paragraphs, and list items). Shift+click copies the block under the pointer with its `path:lines` reference; Shift+drag copies the source from one block to another. Requires SyncTeX data beside the PDF.",
+          "markdownDescription": "While Shift is held, outline LaTeX blocks (displayed formulas, diagrams, tables, listings, `\\notetheorem`, `\\noteidea`, statement environments such as `exercise`, headings, paragraphs, and list items). Shift+click copies the block under the pointer with its `path:lines` reference; Shift+drag copies the source from one block to another. Requires SyncTeX data beside the PDF.",
           "type": "boolean",
           "default": true
         },

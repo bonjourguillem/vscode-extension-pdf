@@ -39,7 +39,7 @@ It displays PDF files directly in Visual Studio Code.
 - **Alt+click** (**Option+click** on macOS) a diagram to open its drawing environment
   in the LaTeX source, including connectors without selectable text.
 - Hold <kbd>Shift</kbd> to outline the formulas, diagrams, tables, listings,
-  statement boxes, paragraphs, and list items on the visible pages; <kbd>Shift</kbd>+click
+  statement boxes, headings, paragraphs, and list items on the visible pages; <kbd>Shift</kbd>+click
   copies one with its `path:lines` reference, without selecting text, and
   <kbd>Shift</kbd>+drag copies the source from one block to another. Copies longer
   than 25 lines keep their first and last lines. See

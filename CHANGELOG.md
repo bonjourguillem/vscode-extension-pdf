@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.13 (2026/10/11)
+
+- Add headings as blocks: `\section`, `\subsection`, `\subsubsection` (starred or
+  not), `\notehead`, `\proofstep`, `\lecture`, `\part`, and `\chapter`. A heading
+  followed by text on its line, such as `\notehead{Remark} It is believed...`,
+  starts the paragraph of that text instead; before, that text had no block.
+
 ## 1.6.12 (2026/10/11)
 
 - Remove page rotation. <kbd>R</kbd> and <kbd>Shift</kbd>+<kbd>R</kbd> no longer

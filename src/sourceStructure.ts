@@ -210,6 +210,23 @@ export const DEFAULT_BLOCK_MACROS: Readonly<Record<string, number>> = {
   noteidea: 2,
 };
 
+/** Displayed headings and their number of mandatory brace arguments. A
+ * starred form and optional arguments are allowed. Run-in headings such as
+ * `\paragraph` are set with the text after them, so they are not blocks.
+ */
+const headingCommands: Readonly<Record<string, number>> = {
+  part: 1,
+  chapter: 1,
+  section: 1,
+  subsection: 1,
+  subsubsection: 1,
+  notehead: 1,
+  proofstep: 1,
+  lecture: 4,
+};
+/** What may follow a heading on its line when the heading is its own block. */
+const headingLineRest = /^[ \t]*(?:\\label\{[^{}\n]*\}[ \t]*)?(?:%.*)?\r?$/u;
+
 export type SourceBlockKind =
   | 'display'
   | 'diagram'
@@ -217,12 +234,13 @@ export type SourceBlockKind =
   | 'listing'
   | 'statement'
   | 'macro'
+  | 'heading'
   | 'paragraph';
 
 /** A source unit typeset as one self-contained visual block: a displayed
- * formula, diagram, table, listing, statement box such as an `exercise`, or a
- * paragraph or list item. Offsets span from the opening delimiter, or a
- * paragraph's first character, to just after the end.
+ * formula, diagram, table, listing, statement box such as an `exercise`,
+ * heading, or paragraph or list item. Offsets span from the opening
+ * delimiter, or a paragraph's first character, to just after the end.
  */
 export interface SourceBlock extends SourceLineRange {
   kind: SourceBlockKind;
@@ -298,8 +316,8 @@ function macroEnd(
 
 /** Every copyable block in a LaTeX source, ordered by position: displayed
  * formulas, diagrams, tables, listings, statement environments such as
- * `exercise`, and block macros. Other environments, such as proofs and
- * lists, are not blocks, but the blocks inside them are. A formula inside an
+ * `exercise`, headings, and block macros. Other environments, such as proofs
+ * and lists, are not blocks, but the blocks inside them are. A formula inside an
  * exercise is a block of its own. Nothing inside a formula, diagram, table,
  * or block macro is: TeX typesets a macro's arguments only after reading all
  * of them, so SyncTeX cannot place blocks inside them. Blocks before
@@ -489,6 +507,33 @@ export function findSourceBlocks(
       });
     } else if (
       canOpenBlock &&
+      Object.prototype.hasOwnProperty.call(headingCommands, value.slice(1))
+    ) {
+      // SyncTeX credits a heading and text after it on its line to the same
+      // line, so such a heading starts the paragraph instead.
+      const offset =
+        tokens.lastIndex + (source[tokens.lastIndex] === '*' ? 1 : 0);
+      const end = macroEnd(source, offset, headingCommands[value.slice(1)]);
+      if (end === undefined) continue;
+      const lineEnd = source.indexOf('\n', end);
+      if (
+        !headingLineRest.test(
+          source.slice(end, lineEnd < 0 ? undefined : lineEnd),
+        )
+      ) {
+        continue;
+      }
+      blocks.push({
+        kind: 'heading',
+        name: value.slice(1),
+        startLine: lineAt(start),
+        endLine: lineAt(end - 1),
+        startOffset: start,
+        endOffset: end,
+      });
+      tokens.lastIndex = end;
+    } else if (
+      canOpenBlock &&
       Object.prototype.hasOwnProperty.call(macros, value.slice(1))
     ) {
       const end = macroEnd(source, tokens.lastIndex, macros[value.slice(1)]);
@@ -527,6 +572,11 @@ const paragraphBreak = new RegExp(
  */
 const commandOnly =
   /^\s*\\(?!(?:text[a-z]*|emph|underline|href|url|mbox)\b)[A-Za-z@]+\*?(?:\s*(?:\[[^\]\n]*\]|\{(?:[^{}\n]|\{[^{}\n]*\})*\}))+\s*(?:%.*)?$/u;
+/** A heading opening a line, displayed or run-in. */
+const headingStart = new RegExp(
+  String.raw`^\s*\\(?:${[...Object.keys(headingCommands), 'paragraph', 'subparagraph'].join('|')})\b`,
+  'u',
+);
 /** Lines that neither start nor end a paragraph. */
 const paragraphIgnorable = /^\s*(?:%.*|\\label\{[^{}]*\}\s*(?:%.*)?)$/u;
 
@@ -643,8 +693,9 @@ function findParagraphs(
       finish();
     } else if (paragraphBreak.test(text)) {
       finish();
-      // A list item starts a paragraph of its own.
-      if (/^\s*\\item\b/u.test(text)) {
+      // A list item starts a paragraph of its own, and so does a heading
+      // with text on its line.
+      if (/^\s*\\item\b/u.test(text) || headingStart.test(text)) {
         first = line;
         last = line;
       }

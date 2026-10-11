@@ -68,6 +68,9 @@ A block is a small, self-contained unit worth pasting on its own:
 - statement boxes: `\notetheorem{...}{...}{...}`, `\noteidea{...}{...}`, and the
   environments `exercise`, `theorem`, `lemma`, `proposition`, `corollary`,
   `definition`, `claim`, and `conjecture`;
+- headings: `\part`, `\chapter`, `\section`, `\subsection`, `\subsubsection`
+  (starred or not), `\notehead`, `\proofstep`, and `\lecture`, when nothing but a
+  `\label` or a comment follows on their line;
 - paragraphs and list items, as TeX sets them: a displayed formula belongs to the
   paragraph around it.
 
@@ -76,8 +79,10 @@ long solution, are not offered; nor are paragraphs taller than about a third of 
 A long paragraph with formulas is offered in parts instead: the text leading into
 each formula together with that formula, and the text after the last one. Proofs,
 lists, `solution`, `figure`, and other environments are not blocks themselves, but
-their paragraphs, items, and formulas are. Headings and lines holding only one
-command, such as `\lecture{1}{}{Title}{}`, separate paragraphs and are not blocks.
+their paragraphs, items, and formulas are. Headings and other lines holding only
+one command separate paragraphs. A heading followed by text on its line, such as
+`\notehead{Remark} It is believed...`, or a run-in `\paragraph`, starts the
+paragraph of that text instead of being a block.
 
 Blocks nest: Shift+click on a formula copies the formula, and on the text around
 it copies the paragraph. Nothing inside a formula, diagram, table, listing,

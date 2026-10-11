@@ -71,6 +71,7 @@ $x\leq1$
 \end{linearprogram}
 \end{figure}`;
     assert.deepStrictEqual(summary(source), [
+      ['proofstep', 2, 2],
       ['\\[', 4, 4],
       ['tabular', 10, 10],
       ['linearprogram', 13, 15],
@@ -142,7 +143,9 @@ Second paragraph.
       ['item', 14, 14],
       ['paragraph', 25, 25],
     ]);
-    const paragraph = findSourceBlocks(source)[0];
+    const paragraph = findSourceBlocks(source).find(
+      (block) => block.kind === 'paragraph',
+    ) as SourceBlock;
     assert.strictEqual(
       sourceBlockExcerpt(source, paragraph, 25).text,
       'First paragraph line one\ncontinues here\n\\[\na=b\n\\]\nand ends.',
@@ -168,6 +171,30 @@ and a tail.`;
 \lecturetocentry{2}{Matchings}{}
 \textbf{Bold lead.} Text.`;
     assert.deepStrictEqual(summary(source, true), [['paragraph', 3, 3]]);
+  });
+
+  test('makes displayed headings blocks of their own', () => {
+    const source = String.raw`\subsubsection*[Short]{The Hungarian
+algorithm} \label{sec:steps}
+\notehead{When is $e^{-1}$ tight?} % comment
+\lecture{1}{}{Matroids}{}
+\paragraph{Run-in} Text.
+\notehead{Remark} It is believed
+that this holds.`;
+    assert.deepStrictEqual(summary(source), [
+      ['subsubsection', 1, 2],
+      ['notehead', 3, 3],
+      ['lecture', 4, 4],
+    ]);
+    assert.strictEqual(
+      findSourceBlocks(source)[0].endOffset,
+      source.indexOf(' \\label'),
+    );
+    // A heading set with text on its line starts that paragraph.
+    assert.deepStrictEqual(summary(source, true), [
+      ['paragraph', 5, 5],
+      ['paragraph', 6, 7],
+    ]);
   });
 
   test('does not let a stray dollar sign hide later blocks', () => {
