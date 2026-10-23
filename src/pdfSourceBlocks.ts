@@ -500,15 +500,29 @@ export function locatePdfSourceBlocks(
     }
     result.push(block);
   }
-  // Offer the parts of a paragraph only when the paragraph is too long.
-  const offered = new Set(
-    result
-      .filter((block) => block.within === undefined)
-      .map((block) => `${block.filePath}\0${block.startOffset}`),
+  // Offer a block standing in for an enclosing one, such as a part of a
+  // paragraph or the first paragraph of a statement, only when no offered
+  // block enclosing it starts where it is `within`. Larger blocks come first,
+  // so a statement too tall to offer passes to its first paragraph, and that
+  // paragraph, if offered, hides its parts.
+  const offered = new Map<string, number[]>();
+  const kept = new Set<PdfSourceBlock>();
+  const bySize = [...result].sort(
+    (left, right) =>
+      right.endOffset - right.startOffset - (left.endOffset - left.startOffset),
   );
-  return result.filter(
-    (block) =>
-      block.within === undefined ||
-      !offered.has(`${block.filePath}\0${block.within}`),
-  );
+  for (const block of bySize) {
+    if (
+      block.within !== undefined &&
+      offered
+        .get(`${block.filePath}\0${block.within}`)
+        ?.some((end) => end >= block.endOffset)
+    ) {
+      continue;
+    }
+    const key = `${block.filePath}\0${block.startOffset}`;
+    offered.set(key, [...(offered.get(key) ?? []), block.endOffset]);
+    kept.add(block);
+  }
+  return result.filter((block) => kept.has(block));
 }

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.6.14 (2026/10/23)
+
+- Fix blocks of paragraphs opened by vertical spacing, such as
+  `\par\medskip\noindent\textbf{Theorem 1.6.}` with the statement on the next
+  line. The opening line was taken as a separator, so the block missed the
+  heading and held only the following lines. Such a line now ends the paragraph
+  before it and starts the next, and so does text after an environment delimiter,
+  as in `\begin{quote}\small ...`.
+- Add headed statements: a paragraph led by a bold or emphasized Theorem, Lemma,
+  Definition, Example, or another statement name is one block with everything
+  after it up to the first blank line, so a definition with a list copies whole.
+  Its items and later paragraphs remain blocks of their own. A statement taller
+  than half of the page body is offered as its first paragraph.
+- A run-in `\paragraph{...}` alone on its line now belongs to the paragraph it
+  starts; before, the copy left it out.
+- Add captions, `\caption` and `\captionof`, as blocks.
+
 ## 1.6.13 (2026/10/11)
 
 - Add headings as blocks: `\section`, `\subsection`, `\subsubsection` (starred or

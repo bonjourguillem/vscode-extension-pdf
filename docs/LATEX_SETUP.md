@@ -7,8 +7,8 @@ LaTeX-specific features:
 - automatic refresh after a build;
 - hiding the build terminal after a successful build while keeping failures visible;
 - **Copy source** and **Go to source** for selected PDF text;
-- Shift+click copying of whole formulas, diagrams, tables, statement boxes,
-  headings, paragraphs, and list items, and Shift+drag copying of several adjacent ones. See
+- Shift+click copying of whole formulas, diagrams, tables, statements, headings,
+  paragraphs, list items, and captions, and Shift+drag copying of several adjacent ones. See
   [Copying a whole block](synctex-source-actions.md#copying-a-whole-block).
 
 ## Prerequisites

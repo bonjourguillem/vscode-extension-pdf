@@ -197,6 +197,124 @@ that this holds.`;
     ]);
   });
 
+  test('starts a paragraph at text after spacing, delimiters, or a run-in heading', () => {
+    const source = String.raw`Before.
+\par\medskip\noindent\textbf{Lemma.}
+The support is finite.
+
+\textbf{Proof.} Fix $y$.
+\paragraph{Convexity.}
+Jensen's inequality.
+\begin{quote}\small A quoted line.\end{quote}
+\vspace{1em}
+\begin{center}
+After.`;
+    assert.deepStrictEqual(
+      findSourceBlocks(source).map((block) => [
+        block.kind,
+        block.name,
+        block.startLine,
+        block.endLine,
+      ]),
+      [
+        ['paragraph', 'paragraph', 1, 1],
+        ['statement', 'lemma', 2, 3],
+        ['paragraph', 'paragraph', 5, 5],
+        ['paragraph', 'paragraph', 6, 7],
+        ['paragraph', 'paragraph', 8, 8],
+        ['paragraph', 'paragraph', 11, 11],
+      ],
+    );
+  });
+
+  test('makes a headed statement one block through its lists', () => {
+    const source = String.raw`\par\medskip\noindent\textbf{Definition 1.1 (Secrecy).}
+The following are equivalent:
+\begin{itemize}
+
+ \item $X$ and $Y$ are independent.
+ \item The mutual information is zero.
+\end{itemize}
+Then the scheme is perfectly secret.
+% A comment.
+
+In other words, it hides everything.`;
+    const blocks = findSourceBlocks(source);
+    assert.deepStrictEqual(
+      blocks.map((block) => [
+        block.name,
+        block.startLine,
+        block.endLine,
+        block.within,
+      ]),
+      [
+        ['definition', 1, 8, undefined],
+        // The first paragraph stands in for a statement too tall to offer.
+        ['paragraph', 1, 2, 0],
+        ['item', 5, 5, undefined],
+        ['item', 6, 6, undefined],
+        ['paragraph', 8, 8, undefined],
+        ['paragraph', 11, 11, undefined],
+      ],
+    );
+    assert.ok(
+      sourceBlockExcerpt(source, blocks[0], 25).text.endsWith('secret.'),
+    );
+  });
+
+  test('ends a headed statement at a proof or an enclosing environment', () => {
+    const source = String.raw`\begin{solution}
+\textbf{Theorem 2.} Every $x$ works,
+\[x=x,\]
+as claimed.
+\textbf{Proof.} Trivial.
+\end{solution}
+\begin{itemize}
+\item \textbf{Claim.} Item text.
+\end{itemize}`;
+    assert.deepStrictEqual(
+      findSourceBlocks(source).map((block) => [
+        block.name,
+        block.startLine,
+        block.endLine,
+        block.within,
+      ]),
+      [
+        // The paragraph runs on into the proof; the statement does not.
+        ['paragraph', 2, 5, undefined],
+        ['theorem', 2, 4, undefined],
+        ['part', 2, 3, 17],
+        ['\\[', 3, 3, undefined],
+        ['part', 4, 5, 17],
+        ['item', 8, 8, undefined],
+      ],
+    );
+  });
+
+  test('makes captions paragraphs of their own', () => {
+    const source = String.raw`\begin{figure}
+\begin{tikzpicture}
+\node {x};
+\end{tikzpicture}
+\caption[Short]{A $3\times3$
+grid.}\label{fig:grid}
+\end{figure}
+Text after.`;
+    assert.deepStrictEqual(
+      findSourceBlocks(source).map((block) => [
+        block.kind,
+        block.name,
+        block.startLine,
+        block.endLine,
+      ]),
+      [
+        ['diagram', 'tikzpicture', 2, 4],
+        ['paragraph', 'caption', 5, 6],
+        ['paragraph', 'paragraph', 8, 8],
+      ],
+    );
+  });
+
   test('does not let a stray dollar sign hide later blocks', () => {
     assert.deepStrictEqual(summary('Price: $5.\n\n\\[x\\]'), [['\\[', 3, 3]]);
   });

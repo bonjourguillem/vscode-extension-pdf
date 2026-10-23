@@ -162,6 +162,44 @@ suite('PDF source block regions', () => {
     ]);
   });
 
+  test('offers the first paragraph of a statement only when it is too tall', () => {
+    const source = [
+      '\\par\\medskip\\noindent\\textbf{Definition 1.}',
+      'Intro text',
+      '\\[a\\]',
+      'tail.',
+      '\\begin{itemize}',
+      '\\item One.',
+      '\\end{itemize}',
+    ].join('\n');
+    const records = (itemTop: number): string[] => [
+      '{1',
+      box('[', 9, [0, 0, 595, 842, 0]),
+      box('[', 9, [72, 72, 450, 700, 0]),
+      box('(', 2, [72, 100, 450, 8, 2]),
+      point('x', 1, 80, 100),
+      point('x', 2, 200, 100),
+      ')',
+      box('(', 3, [150, 140, 200, 12, 6]),
+      point('x', 3, 160, 140),
+      ')',
+      box('(', 4, [72, 170, 450, 8, 2]),
+      point('x', 4, 80, 170),
+      ')',
+      box('(', 6, [72, itemTop, 450, 8, 2]),
+      point('x', 6, 80, itemTop),
+      ')',
+      ']',
+      ']',
+      '}1',
+    ];
+    const names = (itemTop: number): unknown[] =>
+      locate(source, records(itemTop)).map((block) => (block as unknown[])[0]);
+    assert.deepStrictEqual(names(190), ['definition', '\\[', 'item']);
+    // The paragraph fits, so its parts are not offered either.
+    assert.deepStrictEqual(names(500), ['paragraph', '\\[', 'item']);
+  });
+
   test('places a diagram without text by its packaged box', () => {
     const source = [
       '\\begin{tikzpicture}',

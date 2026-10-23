@@ -68,21 +68,32 @@ A block is a small, self-contained unit worth pasting on its own:
 - statement boxes: `\notetheorem{...}{...}{...}`, `\noteidea{...}{...}`, and the
   environments `exercise`, `theorem`, `lemma`, `proposition`, `corollary`,
   `definition`, `claim`, and `conjecture`;
+- headed statements: a paragraph led by a bold or emphasized statement name, such
+  as `\par\medskip\noindent\textbf{Theorem 1.6.}` or `\emph{Example.}`, together
+  with everything after it up to the first blank line outside environments opened
+  in it, so a definition with a list is one block. The next heading, statement, or
+  `\textbf{Proof.}` also ends it. The names are Theorem, Lemma, Proposition,
+  Corollary, Definition, Claim, Conjecture, Exercise, Example, Remark, Algorithm,
+  Fact, Observation, and Problem;
 - headings: `\part`, `\chapter`, `\section`, `\subsection`, `\subsubsection`
   (starred or not), `\notehead`, `\proofstep`, and `\lecture`, when nothing but a
   `\label` or a comment follows on their line;
-- paragraphs and list items, as TeX sets them: a displayed formula belongs to the
-  paragraph around it.
+- paragraphs, list items, and captions, as TeX sets them: a displayed formula
+  belongs to the paragraph around it, and a run-in heading such as `\paragraph`
+  belongs to the paragraph it starts, even from the line before.
 
 Statement boxes taller than half of the page body, such as an exercise holding a
 long solution, are not offered; nor are paragraphs taller than about a third of it.
-A long paragraph with formulas is offered in parts instead: the text leading into
+A headed statement that is too tall is offered as its first paragraph instead. A
+long paragraph with formulas is offered in parts instead: the text leading into
 each formula together with that formula, and the text after the last one. Proofs,
 lists, `solution`, `figure`, and other environments are not blocks themselves, but
-their paragraphs, items, and formulas are. Headings and other lines holding only
-one command separate paragraphs. A heading followed by text on its line, such as
-`\notehead{Remark} It is believed...`, or a run-in `\paragraph`, starts the
-paragraph of that text instead of being a block.
+their paragraphs, items, captions, and formulas are. Headings and other lines
+holding only one command separate paragraphs. A heading followed by text on its
+line, such as `\notehead{Remark} It is believed...`, starts the paragraph of that
+text instead of being a block. A line opened by vertical spacing or an environment
+delimiter, such as `\par\medskip\noindent` or `\begin{quote}`, ends the paragraph
+before it, and any text after them starts the next.
 
 Blocks nest: Shift+click on a formula copies the formula, and on the text around
 it copies the paragraph. Nothing inside a formula, diagram, table, listing,

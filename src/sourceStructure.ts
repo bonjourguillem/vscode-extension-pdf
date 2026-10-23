@@ -226,6 +226,13 @@ const headingCommands: Readonly<Record<string, number>> = {
 };
 /** What may follow a heading on its line when the heading is its own block. */
 const headingLineRest = /^[ \t]*(?:\\label\{[^{}\n]*\}[ \t]*)?(?:%.*)?\r?$/u;
+/** Captions and their number of mandatory brace arguments. A caption is set
+ * as a paragraph of its own.
+ */
+const captionCommands: Readonly<Record<string, number>> = {
+  caption: 1,
+  captionof: 2,
+};
 
 export type SourceBlockKind =
   | 'display'
@@ -238,16 +245,20 @@ export type SourceBlockKind =
   | 'paragraph';
 
 /** A source unit typeset as one self-contained visual block: a displayed
- * formula, diagram, table, listing, statement box such as an `exercise`,
- * heading, or paragraph or list item. Offsets span from the opening
- * delimiter, or a paragraph's first character, to just after the end.
+ * formula, diagram, table, listing, statement such as an `exercise` or a
+ * paragraph led by `\textbf{Theorem 1.6.}`, heading, or paragraph, list item,
+ * or caption. Offsets span from the opening delimiter, or a paragraph's first
+ * character, to just after the end.
  */
 export interface SourceBlock extends SourceLineRange {
   kind: SourceBlockKind;
   name: string;
   startOffset: number;
   endOffset: number;
-  /** For a `part` of a paragraph, the paragraph's start offset. */
+  /** The start offset of the enclosing block this one stands in for when
+   * that block is too tall: for a `part` of a paragraph, the paragraph's;
+   * for the first paragraph of a longer statement, the statement's.
+   */
   within?: number;
 }
 
@@ -316,7 +327,8 @@ function macroEnd(
 
 /** Every copyable block in a LaTeX source, ordered by position: displayed
  * formulas, diagrams, tables, listings, statement environments such as
- * `exercise`, headings, and block macros. Other environments, such as proofs
+ * `exercise`, headings, captions, block macros, and the paragraphs and
+ * statements of `findParagraphs`. Other environments, such as proofs
  * and lists, are not blocks, but the blocks inside them are. A formula inside an
  * exercise is a block of its own. Nothing inside a formula, diagram, table,
  * or block macro is: TeX typesets a macro's arguments only after reading all
@@ -534,6 +546,23 @@ export function findSourceBlocks(
       tokens.lastIndex = end;
     } else if (
       canOpenBlock &&
+      Object.prototype.hasOwnProperty.call(captionCommands, value.slice(1))
+    ) {
+      const offset =
+        tokens.lastIndex + (source[tokens.lastIndex] === '*' ? 1 : 0);
+      const end = macroEnd(source, offset, captionCommands[value.slice(1)]);
+      if (end === undefined) continue;
+      blocks.push({
+        kind: 'paragraph',
+        name: 'caption',
+        startLine: lineAt(start),
+        endLine: lineAt(end - 1),
+        startOffset: start,
+        endOffset: end,
+      });
+      tokens.lastIndex = end;
+    } else if (
+      canOpenBlock &&
       Object.prototype.hasOwnProperty.call(macros, value.slice(1))
     ) {
       const end = macroEnd(source, tokens.lastIndex, macros[value.slice(1)]);
@@ -579,11 +608,30 @@ const headingStart = new RegExp(
 );
 /** Lines that neither start nor end a paragraph. */
 const paragraphIgnorable = /^\s*(?:%.*|\\label\{[^{}]*\}\s*(?:%.*)?)$/u;
+/** Vertical spacing and environment delimiters that may lead a line before
+ * its text, as in `\par\medskip\noindent\textbf{Theorem 1.6.}` or
+ * `\begin{quote}\small ...`.
+ */
+const leadingBreaks = new RegExp(
+  String.raw`^\s*(?:(?:\\(?:par|noindent|indent|smallskip|medskip|bigskip|newpage|clearpage|pagebreak|centering)(?![A-Za-z@])|\\vspace\*?\s*\{[^{}\n]*\}|\\(?:begin|end)\s*\{[^{}\n]*\}(?:\s*\[[^\]\n]*\]|\s*\{(?:[^{}\n]|\{[^{}\n]*\})*\})*)\s*)+`,
+  'u',
+);
+/** A bold or emphasized lead naming a statement or a proof, such as
+ * `\textbf{Theorem 1.6.}`.
+ */
+const statementLead =
+  /^\\(?:textbf|textsc|textit|emph)\{\s*(Theorem|Lemma|Proposition|Corollary|Definition|Claim|Conjecture|Exercise|Example|Remark|Algorithm|Fact|Observation|Problem|Proof)\b/u;
 
 /** Paragraphs and list items between blank lines, headings, and environment
  * boundaries, as TeX would set them. A displayed formula belongs to the
  * paragraph around it; other blocks, such as diagrams, separate paragraphs.
  * A paragraph that is only one block, or has no words, is not offered.
+ *
+ * A paragraph led by a statement name, such as `\textbf{Theorem 1.6.}`, opens
+ * a statement running to the first blank line outside the environments
+ * opened in it, so a definition with a list is one block. The statement
+ * replaces that paragraph, which is offered only when the statement is too
+ * tall.
  */
 function findParagraphs(
   source: string,
@@ -613,7 +661,7 @@ function findParagraphs(
       source
         .slice(from, to)
         .replace(/(^|[^\\])%.*$/gmu, '$1')
-        .replace(/\\(?:label|ref|eqref|cite)\{[^{}]*\}/gu, '')
+        .replace(/\\(?:label|ref|eqref|cite|begin|end)\{[^{}]*\}/gu, '')
         .replace(/\\[A-Za-z@]+/gu, ''),
     );
   const lineAt = (offset: number): number => {
@@ -623,13 +671,52 @@ function findParagraphs(
   };
   const textStart = (line: number): number =>
     lineStarts[line - 1] + (/^[ \t]*/u.exec(lines[line - 1])?.[0].length ?? 0);
+  const textEnd = (line: number): number =>
+    lineStarts[line - 1] + lines[line - 1].replace(/\s+$/u, '').length;
+  const leadOf = (text: string): string | undefined =>
+    statementLead.exec(
+      text.slice(leadingBreaks.exec(text)?.[0].length ?? 0),
+    )?.[1];
+  /** The last line of a statement led on `start`: before the first blank
+   * line outside environments opened in it, the next heading, statement or
+   * proof, or the end of an environment enclosing it.
+   */
+  const statementEnd = (start: number): number => {
+    let depth = 0;
+    let end = start;
+    for (let line = start; line <= lines.length; line += 1) {
+      const text = lines[line - 1];
+      if (/^\s*$/u.test(text)) {
+        if (depth === 0 && role[line] === 0) break;
+        continue;
+      }
+      if (
+        line > start &&
+        depth === 0 &&
+        (leadOf(text) ||
+          headingStart.test(text) ||
+          /^\s*\\begin\s*\{proof\}/u.test(text))
+      ) {
+        break;
+      }
+      if (role[line] === 0) {
+        const code = text.replace(/(^|[^\\])%.*$/u, '$1');
+        depth +=
+          (code.match(/\\begin\s*\{/gu) ?? []).length -
+          (code.match(/\\end\s*\{/gu) ?? []).length;
+        if (depth < 0) break;
+      }
+      if (!paragraphIgnorable.test(text)) end = line;
+    }
+    return end;
+  };
   let first = 0;
   let last = 0;
   const finish = (): void => {
     if (first === 0) return;
     const startOffset = textStart(first);
-    const endOffset =
-      lineStarts[last - 1] + lines[last - 1].replace(/\s+$/u, '').length;
+    const endOffset = textEnd(last);
+    const lead = leadOf(lines[first - 1]);
     first = 0;
     const covered = blocks.some(
       (block) =>
@@ -648,7 +735,25 @@ function findParagraphs(
       startOffset,
       endOffset,
     };
-    paragraphs.push(paragraph);
+    if (lead && lead !== 'Proof') {
+      const end = statementEnd(paragraph.startLine);
+      const statementEndOffset = textEnd(end);
+      paragraphs.push({
+        kind: 'statement',
+        name: lead.toLowerCase(),
+        startLine: paragraph.startLine,
+        endLine: end,
+        startOffset,
+        endOffset: statementEndOffset,
+      });
+      if (statementEndOffset > endOffset) {
+        paragraphs.push({ ...paragraph, within: startOffset });
+      } else if (statementEndOffset < endOffset) {
+        paragraphs.push(paragraph);
+      }
+    } else {
+      paragraphs.push(paragraph);
+    }
     // Parts of a paragraph with formulas: the text leading into each
     // formula together with it, and the text after the last one. They are
     // offered when the whole paragraph is too long.
@@ -689,16 +794,23 @@ function findParagraphs(
       finish();
     } else if (paragraphIgnorable.test(text)) {
       continue;
-    } else if (commandOnly.test(text) && !/^\s*\\item\b/u.test(text)) {
-      finish();
     } else if (paragraphBreak.test(text)) {
       finish();
-      // A list item starts a paragraph of its own, and so does a heading
-      // with text on its line.
-      if (/^\s*\\item\b/u.test(text) || headingStart.test(text)) {
+      // A list item starts a paragraph of its own, and so do a heading with
+      // text on its line, a run-in heading such as `\paragraph{Convexity.}`
+      // on the line before its text, and text after vertical spacing or an
+      // environment delimiter.
+      const leading = leadingBreaks.exec(text)?.[0].length ?? 0;
+      if (
+        /^\s*\\item\b/u.test(text) ||
+        headingStart.test(text) ||
+        hasWords(lineStarts[line - 1] + leading, textEnd(line))
+      ) {
         first = line;
         last = line;
       }
+    } else if (commandOnly.test(text)) {
+      finish();
     } else {
       if (first === 0) first = line;
       last = line;
