@@ -49,6 +49,9 @@ It displays PDF files directly in Visual Studio Code.
   inputs are newer than the PDF. Outdated source selections cannot be copied.
 - Render interactive LaTeX `animate` content, including autoplay, looping, and
   player controls, through the bundled PDF.js 4.10 scripting sandbox.
+- Render PDFs that turn every glyph by its own small amount, such as notes styled
+  as handwriting, quickly: turned glyphs are drawn with snapped transforms, and
+  pages of single turned glyphs get one selectable text span per word run.
 
 ## LaTeX build tasks
 

@@ -816,6 +816,7 @@ document.addEventListener('webviewerloaded', () => {
 <script type="module" src="${resolveAsUri('lib', 'build', 'pdf.worker.mjs').toString()}"></script>
 <script type="module" src="${resolveAsUri('lib', 'web', 'viewer.mjs').toString()}"></script>
 <script defer src="${resolveAsUri('lib', 'selectionProbes.js').toString()}"></script>
+<script defer src="${resolveAsUri('lib', 'transformedGlyphs.js').toString()}"></script>
 <script defer src="${resolveAsUri('lib', 'main.js').toString()}"></script>
 </head>`;
 

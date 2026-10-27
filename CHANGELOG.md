@@ -1,6 +1,18 @@
 # Changelog
 
-## 1.6.14 (2026/10/23)
+## 1.6.15 (2026/10/27)
+
+- Fix slow rendering of PDFs that turn and scale every glyph by its own small
+  amount, such as LaTeX notes styled as handwriting. Chrome redrew each such
+  glyph from its outline on every zoom, which took seconds per page. Turned
+  glyphs are now drawn with their rotation and scale rounded to steps that move
+  a point an em from the glyph's origin by at most a quarter of a device pixel,
+  so nearly equal glyphs share one rasterization; a handwritten A4 page
+  re-renders about six times faster. Upright text is drawn exactly as before.
+- On pages made of such single turned glyphs, join the glyphs of each word and
+  line into one text item. Selecting and copying their text no longer yields
+  letters split by spurious spaces and line breaks, and the text layer holds a
+  few hundred spans instead of one per glyph, so zooming no longer stalls on it.
 
 - Fix blocks of paragraphs opened by vertical spacing, such as
   `\par\medskip\noindent\textbf{Theorem 1.6.}` with the statement on the next

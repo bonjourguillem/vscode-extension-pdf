@@ -51,6 +51,35 @@ function fixturePdf(pageCount, revision) {
     objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 ${i % 2 ? 900 : 800}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
     objects.push(`<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`);
   }
+  return serializePdf(objects, revision);
+}
+
+// Lines of Courier glyphs, each turned by its own small angle that varies
+// smoothly along the line, as in LaTeX documents styled as handwriting.
+function turnedGlyphPdf(text, lines) {
+  let stream = '';
+  for (let line = 0; line < lines; line++) {
+    let x = 40;
+    const y = 740 - line * 16;
+    for (const char of text) {
+      if (char !== ' ') {
+        const angle = 0.03 * Math.sin(x / 7 + line);
+        const [cos, sin] = [Math.cos(angle), Math.sin(angle)].map(value => value.toFixed(5));
+        stream += `q ${cos} ${sin} ${-sin} ${cos} ${x} ${y} cm BT /F1 10 Tf 0 0 Td (${char}) Tj ET Q\n`;
+      }
+      x += 6;
+    }
+  }
+  return serializePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count 1 /Kids [4 0 R] >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>',
+    `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`,
+  ], 1);
+}
+
+function serializePdf(objects, revision) {
   let output = '%PDF-1.4\n';
   const offsets = [0];
   for (let i = 0; i < objects.length; i++) {
@@ -572,6 +601,38 @@ function fixturePdf(pageCount, revision) {
     }
     assert.ok(animationFrames.size > 1, 'The animate PDF remained on one rendered frame');
     console.log('PASS LaTeX animate PDF changes rendered frames during autoplay');
+
+    const turnedText = 'Turned glyphs in handwritten notes stay readable';
+    externalPdf = turnedGlyphPdf(turnedText, 12);
+    await page.evaluate(() => sessionStorage.removeItem('webview-state'));
+    await page.goto(origin);
+    await page.waitForFunction(() => window.PDFViewerApplication?.pdfDocument && PDFViewerApplication.isInitialViewSet);
+    await page.waitForFunction(() => document.querySelector('.page[data-page-number="1"] .textLayer span'));
+    await page.waitForTimeout(300);
+    const turnedSpans = await page.evaluate(() => [...document.querySelectorAll('.page[data-page-number="1"] .textLayer span')]
+      .map(span => span.textContent));
+    assert.equal(turnedSpans.length, 12, JSON.stringify(turnedSpans));
+    assert.ok(turnedSpans.every(text => text === turnedText), JSON.stringify(turnedSpans));
+    // Snapped glyphs are drawn through setTransform; nearly equal turns share
+    // a transform, so 12 lines of about 40 turned glyphs need only a few.
+    const glyphMatrices = await page.evaluate(() => new Promise(resolve => {
+      const proto = CanvasRenderingContext2D.prototype;
+      const setTransform = proto.setTransform;
+      const matrices = new Set();
+      proto.setTransform = function (...args) {
+        if (args.length === 6) matrices.add(args.slice(0, 4).join(','));
+        return setTransform.apply(this, args);
+      };
+      PDFViewerApplication.eventBus.on('pagerendered', function rendered(event) {
+        if (event.pageNumber !== 1) return;
+        PDFViewerApplication.eventBus.off('pagerendered', rendered);
+        proto.setTransform = setTransform;
+        resolve(matrices.size);
+      });
+      PDFViewerApplication.pdfViewer.currentScaleValue = '2';
+    }));
+    assert.ok(glyphMatrices > 0 && glyphMatrices <= 40, `${glyphMatrices} glyph transforms`);
+    console.log('PASS turned glyphs share snapped transforms and merge into one text span per line');
 
     if (process.env.TRACKING_FIXTURE_PDF) {
       const trackedPdf = process.env.TRACKING_FIXTURE_PDF;

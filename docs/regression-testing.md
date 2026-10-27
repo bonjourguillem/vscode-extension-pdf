@@ -49,6 +49,10 @@ visible annotation frame advances during autoplay. See the
 [PDF.js and LaTeX `animate` maintainer note](pdfjs-animate-support.md) for the
 runtime architecture and upgrade constraints.
 
+A generated page of Courier glyphs, each turned by its own angle, checks that
+each line becomes one text span with its words intact and that a zoom draws its
+glyphs with a few snapped transforms (`lib/transformedGlyphs.js`).
+
 The browser suite also compiles `src/test/fixtures/short-math-selection.tex` with
 LuaLaTeX and selects each of four individual ψ symbols in ket, bra, and inner-product
 expressions. It checks the clipboard contains only `\psi` plus its source reference

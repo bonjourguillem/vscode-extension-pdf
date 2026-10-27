@@ -65,7 +65,12 @@ suite('PDF copy shortcuts', () => {
         ],
         sampleEvenly: (values: unknown[]) => values,
       },
+      CanvasRenderingContext2D: class {
+        fillText() {}
+        strokeText() {}
+      },
       PDFViewerApplication: {
+        load() {},
         pdfViewer: {
           getPageView: () => ({
             div: {
