@@ -1,0 +1,54 @@
+% Demo page for the README screenshots; see scripts/screenshots.cjs.
+\documentclass[11pt]{article}
+\usepackage[paperwidth=15cm,paperheight=21.5cm,margin=1.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\newtcolorbox{theorem}{colback=blue!3, colframe=blue!45!black, boxrule=0.6pt,
+  arc=2pt, title={Theorem (Euler's formula)}, fonttitle=\bfseries}
+
+\begin{document}
+\section*{Planar graphs}
+
+A graph is \emph{planar} if it can be drawn in the plane without crossing
+edges. Such a drawing divides the plane into regions called \emph{faces};
+exactly one of them, the outer face, is unbounded.
+
+\begin{theorem}
+For a connected planar graph with $V$ vertices, $E$ edges and $F$ faces,
+\[
+  V - E + F = 2.
+\]
+\end{theorem}
+
+\begin{center}
+\begin{tikzpicture}[scale=1.15, v/.style={circle, fill=black, inner sep=1.7pt}]
+  \node[v] (a) at (90:1.6) {};
+  \node[v] (b) at (210:1.6) {};
+  \node[v] (c) at (330:1.6) {};
+  \node[v] (d) at (0,0) {};
+  \draw[thick] (a) -- (b) -- (c) -- (a) (a) -- (d) (b) -- (d) (c) -- (d);
+  \node at (150:0.55) {$f_1$};
+  \node at (30:0.55) {$f_2$};
+  \node at (270:0.5) {$f_3$};
+  \node at (2.2,0.9) {$f_4$};
+\end{tikzpicture}
+\end{center}
+
+The drawing of $K_4$ above has $V = 4$, $E = 6$ and $F = 4$, and indeed
+$4 - 6 + 4 = 2$. Every face is bounded by at least three edges and every edge
+borders at most two faces, so $3F \le 2E$. Substituting into Euler's formula
+gives
+\begin{equation}
+  E \le 3V - 6 \qquad \text{for } V \ge 3.
+\end{equation}
+
+\textbf{Consequences.}
+\begin{itemize}
+  \item The complete graph $K_5$ is not planar, since $E = 10 > 3V - 6 = 9$.
+  \item Every planar graph has a vertex of degree at most $5$.
+\end{itemize}
+\end{document}

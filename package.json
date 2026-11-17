@@ -159,7 +159,8 @@
     "test:corpus": "npm run compile && node scripts/audit-pdf-corpus.cjs",
     "test:corpus:snapshot": "node scripts/snapshot-pdf-corpus.cjs",
     "test:task-host": "npm run compile && node scripts/test-task-host.cjs",
-    "test:native-webview": "npm run compile && node scripts/test-native-webview.cjs"
+    "test:native-webview": "npm run compile && node scripts/test-native-webview.cjs",
+    "screenshots": "npm run compile && node scripts/screenshots.cjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

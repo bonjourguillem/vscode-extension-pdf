@@ -9,6 +9,7 @@ src/**
 eslint.config.mjs
 tsconfig.json
 TODO.md
+docs/images/**
 
 scripts/**
 !scripts/source-tracking/**
