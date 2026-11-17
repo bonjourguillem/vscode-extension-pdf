@@ -1,4 +1,4 @@
-# LaTeX project setup for the local PDF extension
+# LaTeX project setup
 
 Use this checklist when creating a LaTeX project that will be viewed with this
 extension. The PDF viewer itself can open any PDF. The setup below enables the
@@ -15,7 +15,7 @@ LaTeX-specific features:
 
 Install all of the following:
 
-1. Visual Studio Code with this local PDF extension.
+1. Visual Studio Code with this extension.
 2. A TeX distribution such as MacTeX, TeX Live, or MiKTeX.
 3. `latexmk`, unless the project will invoke `pdflatex`, `xelatex`, `lualatex`, or
    `tectonic` directly.
@@ -206,8 +206,9 @@ can match and copy the original source:
 ```
 
 The extension never replaces the source with reconstructed LaTeX. If exact matching
-fails, navigation can use a clearly labeled approximate location. Copy source
-requires a verified text match and does not copy an approximate range.
+fails, Go to source opens a clearly labeled approximate location, and Copy source
+copies that same approximate span with a warning to check it. When SyncTeX points
+only to an environment boundary, Copy source leaves the clipboard unchanged.
 
 SyncTeX input filenames are resolved only to real files inside an open workspace.
 Relative inputs are tried from the PDF directory, every ancestor up to the containing

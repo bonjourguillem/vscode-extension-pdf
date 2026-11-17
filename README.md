@@ -1,126 +1,184 @@
-# vscode-pdf (local fork)
+# PDF Viewer for LaTeX
 
-Private, locally maintained fork of
-[tomoki1207/vscode-pdfviewer](https://github.com/tomoki1207/vscode-pdfviewer).
-It displays PDF files directly in Visual Studio Code.
+A PDF viewer for VS Code that maps what you select in a compiled LaTeX document
+back to its exact source, and copies that source with its `file:line` reference.
 
-## Local changes
+![Holding Shift outlines the LaTeX blocks on the page; Shift+click copies a formula's source with its file and line range](docs/images/block-copy.gif)
 
-- Respect the configured default sidebar visibility when a PDF opens.
-- Add a **Refresh PDF** toolbar button and command.
-- Show a small **Recompile** icon beside Refresh only when saved build inputs are newer than the PDF. It runs the matching task without saving editor changes.
-- Bind refresh to <kbd>Cmd+R</kbd> on macOS and <kbd>Ctrl+R</kbd> on Windows and Linux.
-- Keep pages upright: PDF.js's <kbd>R</kbd> and <kbd>Shift+R</kbd> rotation shortcuts
-  and the Tools menu's rotation items are removed.
-- Build the current document with <kbd>Cmd+Shift+B</kbd> (<kbd>Ctrl+Shift+B</kbd>):
-  the displayed PDF, or the PDF a `.tex` or style file belongs to, including files
-  included by a larger document. See
-  [Building the current document](docs/latex-build-tasks.md#building-the-current-document).
-- Preserve the current page, zoom, display mode, and scroll position when refreshing.
-- Restore that view after recompilation or webview recreation, including changed
-  PDF fingerprints and page sizes. Keep the rendered PDF open during temporary
-  deletion or incomplete compiler output.
-- Reliably refresh PDFs replaced atomically by tools such as `latexmk`, including
-  delete/create event sequences.
-- Hide the task terminal after a successful LaTeX build of an open PDF, while keeping
-  failed build output visible.
-- Show **Copy source** and **Go to source** when selected PDF text can be mapped back
-  to LaTeX with SyncTeX.
-- Copy the LaTeX source for the current PDF selection with
-  <kbd>Cmd+C</kbd> on macOS or <kbd>Ctrl+C</kbd> on Windows and Linux.
-  Add <kbd>Shift</kbd> to copy the rendered PDF text instead. Uncertain source
-  matches leave the clipboard untouched and show an error. Both source actions
-  share the same verified span; navigation explicitly labels approximate fallbacks
-  in the popup and VS Code status bar.
-- Recognize formatting in custom headings, ordinary numbered list labels, math
-  primes, and PDF.js set-difference glyphs when matching PDF selections to source.
-- Use project-local macro definitions and observed composite math glyphs, including
-  long implication arrows extracted as multiple characters.
-- **Alt+click** (**Option+click** on macOS) a diagram to open its drawing environment
-  in the LaTeX source, including connectors without selectable text.
-- Hold <kbd>Shift</kbd> to outline the formulas, diagrams, tables, listings,
-  statement boxes, headed statements such as `\textbf{Theorem 1.6.}` with their
-  text, headings, paragraphs, list items, and captions on the visible pages; <kbd>Shift</kbd>+click
-  copies one with its `path:lines` reference, without selecting text, and
-  <kbd>Shift</kbd>+drag copies the source from one block to another. Copies longer
-  than 25 lines keep their first and last lines. See
-  [Copying a whole block](docs/synctex-source-actions.md#copying-a-whole-block).
-- Show **Recompile the document !** in the toolbar when saved build
-  inputs are newer than the PDF. Outdated source selections cannot be copied.
-- Render interactive LaTeX `animate` content, including autoplay, looping, and
-  player controls, through the bundled PDF.js 4.10 scripting sandbox.
-- Render PDFs that turn every glyph by its own small amount, such as notes styled
-  as handwriting, quickly: turned glyphs are drawn with snapped transforms, and
-  pages of single turned glyphs get one selectable text span per word run.
+## Why
 
-## LaTeX build tasks
+Asking a coding agent such as Claude Code or Codex about one formula, diagram or
+paragraph of a LaTeX document works best when you paste its exact source and
+location. Reading the PDF, you would otherwise have to find that passage in the
+`.tex` files yourself. With this viewer you select it in the PDF, or Shift+click
+it, and the clipboard holds the original LaTeX followed by a reference such as
+`notes/planar-graphs.tex:20-25`, ready to paste into a prompt.
 
-For a reusable new-project checklist, start with
-[LaTeX project setup](docs/LATEX_SETUP.md).
+The extension is a fork of
+[tomoki1207/vscode-pdfviewer](https://github.com/tomoki1207/vscode-pdfviewer) that
+extends the original viewer. It still opens any PDF; the LaTeX features need
+SyncTeX data from the compiler.
 
-The success-only terminal behavior uses a deliberately structured VS Code task. Its
-process command, arguments, and inferred output PDF must meet the documented
-rules; its label can be chosen freely. See [Configuring LaTeX build tasks](docs/latex-build-tasks.md) for complete
-guidelines and multi-document examples.
+## Features
 
-To use the PDF selection source actions, compile with SyncTeX enabled and keep the
-generated SyncTeX data beside the PDF. The extension combines a built-in SyncTeX box
-index, per-visual-line consensus, encoding-aware project path resolution, and bounded
-macro-aware selected-text matching to recover the original source span. See
-[Copying and opening LaTeX source from a PDF selection](docs/synctex-source-actions.md)
-for setup, clipboard format, and troubleshooting.
+### Source navigation and copying
 
-Repeatable unit, browser, and full-PDF dataset checks are described in
-[Regression testing](docs/regression-testing.md). The corpus audit records unresolved
-selections and fails configured regression assertions; it does not treat scanning
-every page as proof that every selection is an exact source match.
-The [PDF.js and LaTeX `animate` maintainer note](docs/pdfjs-animate-support.md)
-documents the scripting architecture, VS Code worker constraint, compatibility
-migrations, and required upgrade tests.
+- Selecting text in the PDF shows **Copy source** and **Go to source**. Copy source
+  puts the original LaTeX of the selection on the clipboard, followed by its
+  workspace-relative `path:line` or `path:start-end`. Go to source opens the file
+  in a persistent tab with the same span selected.
+- SyncTeX only gives approximate lines. The extension refines them to a character
+  span by matching the selected text against nearby source, including math symbols,
+  formatting commands and macros defined in the project. It copies the original
+  source; it never reconstructs LaTeX.
+- When only an approximate location is found, both actions say so. Copying is
+  refused while the PDF is known to be out of date.
+- **Alt+click** (**Option+click** on macOS) a diagram to open its whole
+  `tikzpicture`, `picture`, `circuitikz`, `forest` or `pspicture` environment, even
+  where it has no selectable text.
 
-Single-symbol selections use nearby PDF text to distinguish repeated occurrences.
-Selecting ψ inside a ket, bra, or inner product copies its `\psi` argument and opens
-that argument's exact source position when the context uniquely verifies it.
+![Selecting a list item shows Copy source and Go to source; the clipboard holds its LaTeX and file:line](docs/images/copy-source.png)
 
-The symbol catalog covers 2,398 standalone math symbols and 44 accents. See
-[the catalog provenance](vendor/unicode-math/README.md) for its source and license.
+### Block copy
 
-## Compilation-time source tracking
+- Hold **Shift** to outline the blocks on the visible pages: displayed formulas,
+  diagrams, tables, listings, theorem-like environments and headed statements such
+  as `\textbf{Theorem 1.6.}`, headings, paragraphs, list items and captions.
+- **Shift+click** copies a block's complete source with its `path:start-end`
+  reference, without selecting text. **Shift+drag** copies everything from one
+  block to another; **Escape** cancels the drag.
+- Blocks longer than 25 lines (configurable) keep their first and last lines around
+  a `% ... N lines omitted ...` comment. A block whose file was saved after the PDF
+  was built is not copied.
+- Block outlines currently appear only for LuaLaTeX builds; see
+  [Known limitations](#known-limitations).
 
-An optional LuaLaTeX build records source identities for rendering macros and TikZ
-labels, including generated proof-step numbers. See the
-[supported subset and build instructions](docs/compiled-source-tracking.md) and
-[benchmark and validation results](docs/source-tracking-validation.md).
+![Holding Shift outlines each block; Shift+click on the theorem box copies its source with its line range](docs/images/block-copy.png)
 
-## Build and install
+### Build and refresh
 
-Development requires Node.js 22 or newer. Install the dependencies, run all
-quality checks and tests, and create a VSIX package. `npm run check` includes the
-Node-based regression suite; `npm test` additionally runs it in a VS Code host:
+- The **Refresh** button and <kbd>Cmd+R</kbd> reload the PDF and keep the page,
+  zoom and scroll position. The PDF also reloads this way whenever it is rebuilt,
+  including atomic replacement by `latexmk`, and the last rendered version stays
+  visible while the compiler writes the new one.
+- When a saved source, style or image recorded by SyncTeX or the `.fls` file is
+  newer than the PDF, the toolbar shows **Recompile the document !** and a
+  **Recompile** button that runs the VS Code task producing this PDF.
+- <kbd>Cmd+Shift+B</kbd> builds the current document: the displayed PDF, or the PDF
+  that a `.tex`, `.sty` or `.cls` file being edited belongs to.
+- After a successful build of an open PDF the task terminal is hidden; failed builds
+  stay visible.
+
+![The toolbar's Recompile warning, Recompile button and Refresh button](docs/images/toolbar.png)
+
+### Rendering
+
+- Bundles PDF.js 4.10.38 with its scripting sandbox, so animations made with the
+  LaTeX `animate` package play (tested with its `autoplay` and `loop` options).
+- PDFs that turn every glyph by its own small angle, such as notes styled as
+  handwriting, render quickly and select as whole words.
+- Pages stay upright: PDF.js's rotation shortcuts and menu items are removed.
+
+### Keyboard and mouse
+
+| Action                                  | macOS                   | Windows and Linux       |
+| --------------------------------------- | ----------------------- | ----------------------- |
+| Copy the LaTeX source of the selection  | Cmd+C                   | Ctrl+C                  |
+| Copy the selection's rendered PDF text  | Cmd+Shift+C             | Ctrl+Shift+C            |
+| Open the source of a diagram            | Option+click            | Alt+click               |
+| Outline the blocks on the visible pages | Hold Shift              | Hold Shift              |
+| Copy one block, or a range of blocks    | Shift+click, Shift+drag | Shift+click, Shift+drag |
+| Refresh the PDF                         | Cmd+R                   | Ctrl+R                  |
+| Build the current LaTeX document        | Cmd+Shift+B             | Ctrl+Shift+B            |
+
+## Requirements
+
+- VS Code 1.134 or newer.
+- For the LaTeX features: a TeX distribution, compilation with SyncTeX
+  (`-synctex=1`), and the `.synctex.gz` file kept beside the PDF. Open the project
+  folder in VS Code; source files outside the workspace are not read.
+- For **Recompile** and <kbd>Cmd+Shift+B</kbd>: a VS Code task that runs `latexmk`,
+  `pdflatex`, `xelatex`, `lualatex` or `tectonic` directly, or one mapped to its PDF
+  with `pdf-preview.taskOutputs`.
+
+[LaTeX project setup](docs/LATEX_SETUP.md) is a step-by-step checklist with a
+working `tasks.json`.
+
+## Install
+
+The extension is not published on the Visual Studio Marketplace. Build a VSIX
+package from source with Node.js 22 or newer:
+
+```bash
+git clone https://github.com/bonjourguillem/vscode-extension-pdf.git
+cd vscode-extension-pdf
+npm ci
+npm run package
+code --install-extension pdf-local-<version>.vsix
+```
+
+`npm run package` runs the formatting, lint and unit checks before packaging. If
+tomoki1207's vscode-pdf is installed, disable it: both extensions register the same
+`pdf.preview` editor.
+
+## Settings
+
+| Setting                          | Default    | Purpose                                                                                   |
+| -------------------------------- | ---------- | ----------------------------------------------------------------------------------------- |
+| `pdf-preview.default.cursor`     | `select`   | Initial cursor tool: `select` or `hand`.                                                  |
+| `pdf-preview.default.scale`      | `auto`     | Initial zoom: `auto`, `page-actual`, `page-fit`, `page-width` or a factor such as `1.25`. |
+| `pdf-preview.default.sidebar`    | `false`    | Show the sidebar when a PDF opens.                                                        |
+| `pdf-preview.default.scrollMode` | `vertical` | `vertical`, `horizontal` or `wrapped`.                                                    |
+| `pdf-preview.default.spreadMode` | `none`     | `none`, `odd` or `even`.                                                                  |
+| `pdf-preview.synctex.executable` | empty      | Fallback `synctex` executable when the built-in parser cannot resolve a selection.        |
+| `pdf-preview.blockCopy.enabled`  | `true`     | Outline and copy blocks while Shift is held.                                              |
+| `pdf-preview.blockCopy.maxLines` | `25`       | Longest block copied in full; `0` copies every line.                                      |
+| `pdf-preview.taskOutputs`        | `{}`       | Map task labels to the PDF they produce, for shell or wrapper tasks.                      |
+
+## Documentation
+
+- [LaTeX project setup](docs/LATEX_SETUP.md): compiler options, a recommended task
+  and troubleshooting.
+- [Copying and opening LaTeX source](docs/synctex-source-actions.md): how selections
+  and blocks are matched, the clipboard format and the supported block types.
+- [Configuring LaTeX build tasks](docs/latex-build-tasks.md): Recompile,
+  <kbd>Cmd+Shift+B</kbd>, terminal hiding and projects with several documents.
+- [Compilation-time source tracking](docs/compiled-source-tracking.md): an optional
+  LuaLaTeX build that records source spans for generated text and TikZ labels.
+- [PDF.js and LaTeX `animate` support](docs/pdfjs-animate-support.md) and
+  [Regression testing](docs/regression-testing.md), for maintainers.
+
+## Known limitations
+
+- Block outlines are placed from SyncTeX box positions. In the current version they
+  appear for LuaLaTeX builds; pdfLaTeX and XeLaTeX builds show none. Copy source
+  and Go to source on a text selection are not affected.
+- TeX compilation is not reversible. Text generated by counters, references or
+  packages may only map to an approximate location, which the viewer labels as
+  such.
+- The extension is developed on macOS. Its native clipboard and build-task
+  integration have not been tested on Windows or Linux.
+
+## Development
 
 ```bash
 npm ci
-npm run check
-npm test
-npm run package
+npm run check            # Prettier, ESLint and the unit tests
+npm test                 # the tests inside a VS Code instance
+npm run test:webview     # the real viewer in Chromium (Playwright)
+npm run screenshots      # regenerate docs/images (LuaLaTeX, ImageMagick 7, ffmpeg)
 ```
 
-Install the generated package in VS Code:
+Press <kbd>F5</kbd> in VS Code to start an Extension Development Host. See
+[CHANGELOG.md](CHANGELOG.md) for the history of the fork.
 
-```bash
-code --install-extension pdf-local-<version>.vsix --force
-```
+## Credits and license
 
-The toolchain uses TypeScript, ESLint's flat configuration, Prettier, Mocha,
-`@vscode/test-electron`, and `@vscode/vsce`. Rebuild and reinstall the VSIX
-whenever the extension source changes. For development, open this repository in
-VS Code and press <kbd>F5</kbd> to launch an Extension Development Host.
+- [tomoki1207/vscode-pdfviewer](https://github.com/tomoki1207/vscode-pdfviewer), the
+  original extension, released under the MIT License.
+- [PDF.js](https://github.com/mozilla/pdf.js) by Mozilla, bundled in `lib/` under
+  the Apache License 2.0.
+- The [unicode-math](vendor/unicode-math/README.md) symbol table, under LPPL 1.3c
+  or later.
 
-## Upstream
-
-The original repository is configured as the `upstream` Git remote. This fork is for
-private use and is not published to the Visual Studio Marketplace.
-
-## License
-
-See [LICENSE](LICENSE).
+Released under the MIT License; see [LICENSE](LICENSE).

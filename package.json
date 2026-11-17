@@ -1,7 +1,7 @@
 {
   "name": "pdf-local",
-  "displayName": "vscode-pdf (local sidebar fix)",
-  "description": "Display pdf file in VSCode.",
+  "displayName": "PDF Viewer for LaTeX",
+  "description": "PDF viewer that maps selections in a LaTeX PDF back to the source with SyncTeX: copy or open the exact LaTeX with its file:line, copy whole blocks, and rebuild or refresh in place.",
   "version": "1.6.15",
   "publisher": "guillemmassague",
   "engines": {
@@ -12,15 +12,19 @@
   ],
   "keywords": [
     "pdf",
-    "viewer"
+    "viewer",
+    "latex",
+    "synctex",
+    "tex"
   ],
   "icon": "vscode-pdf.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tomoki1207/vscode-pdfviewer.git"
+    "url": "https://github.com/bonjourguillem/vscode-extension-pdf.git"
   },
+  "homepage": "https://github.com/bonjourguillem/vscode-extension-pdf#readme",
   "bugs": {
-    "url": "https://github.com/tomoki1207/vscode-pdfviewer/issues"
+    "url": "https://github.com/bonjourguillem/vscode-extension-pdf/issues"
   },
   "activationEvents": [
     "onCustomEditor:pdf.preview"
