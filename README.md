@@ -77,7 +77,6 @@ every page as proof that every selection is an exact source match.
 The [PDF.js and LaTeX `animate` maintainer note](docs/pdfjs-animate-support.md)
 documents the scripting architecture, VS Code worker constraint, compatibility
 migrations, and required upgrade tests.
-Remaining matching and integration work is recorded in [TODO.md](TODO.md).
 
 Single-symbol selections use nearby PDF text to distinguish repeated occurrences.
 Selecting ψ inside a ket, bra, or inner product copies its `\psi` argument and opens

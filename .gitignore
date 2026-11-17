@@ -2,6 +2,10 @@ out
 node_modules
 *.vsix
 .vscode-test/
-test-data/**
-reports/**
+.DS_Store
+
+# Local datasets, validation reports and working notes
+test-data/
+reports/
 corpus.local.json
+TODO.md

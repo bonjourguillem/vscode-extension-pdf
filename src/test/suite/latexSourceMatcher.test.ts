@@ -247,7 +247,7 @@ b}`,
   &\iff \M,s\not\models\varphi\text{ or }\M,s\models\psi`;
 
   test('copies the implication selected in PDF.js instead of two neighboring half-rows', () => {
-    // Actual PDF.js text from first_order_logic_prerequisites.pdf, page 17.
+    // Actual PDF.js text extracted from a compiled logic-notes PDF.
     const selected = 'M, s |= (φ → ψ) ⇐⇒ M, s ̸ |= φ or M, s |= ψ,';
     for (const anchor of [3, 4, 6]) {
       const match = findLatexSourceMatch(

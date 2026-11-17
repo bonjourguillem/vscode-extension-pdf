@@ -8,7 +8,7 @@ src/**
 .gitignore
 eslint.config.mjs
 tsconfig.json
-vsc-extension-quickstart.md
+TODO.md
 
 scripts/**
 !scripts/source-tracking/**

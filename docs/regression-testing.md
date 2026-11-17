@@ -56,8 +56,8 @@ glyphs with a few snapped transforms (`lib/transformedGlyphs.js`).
 The browser suite also compiles `src/test/fixtures/short-math-selection.tex` with
 LuaLaTeX and selects each of four individual ψ symbols in ket, bra, and inner-product
 expressions. It checks the clipboard contains only `\psi` plus its source reference
-and that navigation selects the correct source columns. To repeat this against a
-course PDF containing the same equation, set `SHORT_SELECTION_PDF`,
+and that navigation selects the correct source columns. To repeat this against
+another PDF containing the same equation, set `SHORT_SELECTION_PDF`,
 `SHORT_SELECTION_ROOT`, `SHORT_SELECTION_PAGE`, and `SHORT_SELECTION_SOURCE`.
 It then compiles `src/test/fixtures/display-matrix-selection.tex` and selects the
 `A` before a Computer Modern `pmatrix`. SyncTeX maps that display to its closing
@@ -132,12 +132,10 @@ new baseline. Previously exact selections must preserve their source file, span 
 matching totals alone cannot hide regressions. Unresolved selections
 are retained for future work, rather than hidden behind an overall passing result.
 
-The 1.5.0 validation dataset contains the Algorithms II notes, Quantum Information
-Theory notes, and first-order logic prerequisites supplied by the user. The frozen data is in
-`test-data/corpus-1.5.0/`, with a relocatable `corpus.json`; the local `reports/`
-directory contains detailed audit output. Both are excluded from Git and the VSIX.
-Run the saved release regression with:
+Datasets and audit output stay local: keep frozen datasets, each with a relocatable
+`corpus.json`, under `test-data/` and reports under `reports/`. Both directories
+are excluded from Git and the VSIX. Check a saved dataset against its baseline with:
 
 ```sh
-npm run test:corpus -- --config test-data/corpus-1.5.0/corpus.json --output reports/current.json --baseline reports/corpus-1.5.0.json
+npm run test:corpus -- --config test-data/<dataset>/corpus.json --output reports/current.json --baseline reports/<baseline>.json
 ```

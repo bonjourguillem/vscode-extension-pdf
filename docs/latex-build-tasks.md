@@ -191,7 +191,7 @@ map the exact task label to the final PDF in `.vscode/settings.json`:
 {
   "pdf-preview.taskOutputs": {
     "LaTeX: Build lecture notes": "main.pdf",
-    "LaTeX: Build prerequisites": "Prerequisities.pdf"
+    "LaTeX: Build exercises": "pdf/exercises.pdf"
   }
 }
 ```

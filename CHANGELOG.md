@@ -178,7 +178,7 @@
 - Validate tracked maps against PDF and source hashes, retain the existing matcher
   for untracked selections, and recognize tracked builds in Recompile actions.
 - Document the supported subset and measured compile, memory, lookup, and rendering
-  results on the complete 114-page Algorithms II course.
+  results on a complete 114-page set of lecture notes.
 
 ## 1.5.3 (2026/09/14)
 

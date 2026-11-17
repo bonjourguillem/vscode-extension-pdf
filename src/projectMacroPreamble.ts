@@ -94,7 +94,7 @@ export function loadProjectMacroPreamble(
       output.push(preamble.slice(cursor));
   };
   // TeX normally names its output after the master source. This also handles
-  // first_order_logic_prerequisites.pdf built from a nested source directory.
+  // a PDF built from a source file in a nested directory.
   visit(pdfPath.slice(0, -path.extname(pdfPath).length) + '.tex', true);
   visit(sourceFile, false);
   return output.join('\n');

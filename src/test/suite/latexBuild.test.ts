@@ -13,13 +13,13 @@ suite('LaTeX build preview restoration', () => {
     const callbacks = new Map<string, (event: unknown) => void>();
     const revealed: string[] = [];
     const commands: string[] = [];
-    const workspacePath = '/workspace/Algorithms';
+    const workspacePath = '/workspace/notes';
     const fileUri = (fsPath: string) => ({
       scheme: 'file',
       fsPath,
       toString: () => `file://${fsPath}`,
     });
-    const folder = { name: 'Algorithms', uri: fileUri(workspacePath) };
+    const folder = { name: 'notes', uri: fileUri(workspacePath) };
     const available: vscode.Task[] = [];
     const executed: vscode.Task[] = [];
     const running: { task: vscode.Task }[] = [];
@@ -195,25 +195,19 @@ suite('LaTeX build preview restoration', () => {
     await h.recompile();
     assert.strictEqual(h.executed.length, 1);
     const execution = { task: main };
-    h.open.add('/workspace/Algorithms/main.pdf');
+    h.open.add('/workspace/notes/main.pdf');
     h.emit('onDidStartTask', execution);
     h.emit('onDidEndTaskProcess', execution, 0);
-    assert.deepStrictEqual(h.revealed, ['/workspace/Algorithms/main.pdf']);
+    assert.deepStrictEqual(h.revealed, ['/workspace/notes/main.pdf']);
   });
 
   test('explicit outputs override inference and support shell tasks', () => {
     const h = harness();
     const task = h.task(['main.tex']);
     h.control.outputs[task.name] = '${workspaceFolder}/published/main.pdf';
-    assert.strictEqual(
-      h.infer(task),
-      '/workspace/Algorithms/published/main.pdf',
-    );
+    assert.strictEqual(h.infer(task), '/workspace/notes/published/main.pdf');
     task.execution = undefined;
-    assert.strictEqual(
-      h.infer(task),
-      '/workspace/Algorithms/published/main.pdf',
-    );
+    assert.strictEqual(h.infer(task), '/workspace/notes/published/main.pdf');
     h.control.outputs[task.name] = '/absolute/main.pdf';
     assert.strictEqual(h.infer(task), '/absolute/main.pdf');
   });
@@ -242,7 +236,7 @@ suite('LaTeX build preview restoration', () => {
       '${workspaceFolder}',
       'node',
     );
-    assert.strictEqual(h.infer(task), '/workspace/Algorithms/main.tracked.pdf');
+    assert.strictEqual(h.infer(task), '/workspace/notes/main.tracked.pdf');
   });
 
   test('Recompile targets the displayed PDF even when the active source is another document', async () => {
@@ -313,11 +307,11 @@ suite('LaTeX build preview restoration', () => {
     const notes = h.task(['${workspaceFolder}/main.tex']);
     const homework = h.task(['${workspaceFolder}/HW1/solution.tex']);
     h.available.push(notes, homework);
-    const lecture = '/workspace/Algorithms/Lecture01/lecture01.tex';
-    const style = '/workspace/Algorithms/style.sty';
+    const lecture = '/workspace/notes/Lecture01/lecture01.tex';
+    const style = '/workspace/notes/style.sty';
     const dependencies = {
-      '/workspace/Algorithms/main.pdf': [lecture, style],
-      '/workspace/Algorithms/solution.pdf': [style],
+      '/workspace/notes/main.pdf': [lecture, style],
+      '/workspace/notes/solution.pdf': [style],
     };
     assert.strictEqual(
       await h.build('Lecture01/lecture01.tex', dependencies),
@@ -350,13 +344,13 @@ suite('LaTeX build preview restoration', () => {
     const h = harness();
     assert.strictEqual(
       h.infer(h.task(['-pdf', '${workspaceFolder}/main.tex'])),
-      '/workspace/Algorithms/main.pdf',
+      '/workspace/notes/main.pdf',
     );
     assert.strictEqual(
       h.infer(
         h.task(['-pdf', '-outdir=${fileDirname}', '${file}'], '${fileDirname}'),
       ),
-      '/workspace/Algorithms/Lecture01/lecture01.pdf',
+      '/workspace/notes/Lecture01/lecture01.pdf',
     );
   });
 
@@ -364,11 +358,11 @@ suite('LaTeX build preview restoration', () => {
     const h = harness();
     assert.strictEqual(
       h.infer(h.task(['-outdir', 'build', '-jobname=lecture.v2', '"${file}"'])),
-      '/workspace/Algorithms/build/lecture.v2.pdf',
+      '/workspace/notes/build/lecture.v2.pdf',
     );
     assert.strictEqual(
       h.infer(h.task(['-cd', '-outdir=build', '${file}'])),
-      '/workspace/Algorithms/Lecture01/build/lecture01.pdf',
+      '/workspace/notes/Lecture01/build/lecture01.pdf',
     );
   });
 
@@ -378,7 +372,7 @@ suite('LaTeX build preview restoration', () => {
       h.infer(
         h.task(['main.tex'], '${workspaceFolder}', 'pdflatex', 'Compile notes'),
       ),
-      '/workspace/Algorithms/main.pdf',
+      '/workspace/notes/main.pdf',
     );
     assert.strictEqual(
       h.infer(h.task(['main.tex'], '${workspaceFolder}', 'python')),
@@ -405,7 +399,7 @@ suite('LaTeX build preview restoration', () => {
 
   test('captures source before terminal focus and reveals the same open PDF on success', () => {
     const h = harness();
-    const pdf = '/workspace/Algorithms/Lecture01/lecture01.pdf';
+    const pdf = '/workspace/notes/Lecture01/lecture01.pdf';
     h.open.add(pdf);
     const execution = {
       task: h.task(['-outdir=${fileDirname}', '${file}'], '${fileDirname}'),
@@ -420,7 +414,7 @@ suite('LaTeX build preview restoration', () => {
 
   test('does not reopen a preview the user closed during compilation', () => {
     const h = harness();
-    h.open.add('/workspace/Algorithms/main.pdf');
+    h.open.add('/workspace/notes/main.pdf');
     const execution = { task: h.task(['main.tex']) };
     h.emit('onDidStartTask', execution);
     h.emit('onDidStartTaskProcess', execution);
@@ -432,7 +426,7 @@ suite('LaTeX build preview restoration', () => {
 
   test('keeps failed builds visible and ignores PDFs not open when compilation starts', () => {
     const h = harness();
-    const pdf = '/workspace/Algorithms/main.pdf';
+    const pdf = '/workspace/notes/main.pdf';
     h.open.add(pdf);
     const failed = { task: h.task(['main.tex']) };
     h.emit('onDidStartTask', failed);

@@ -9,9 +9,9 @@ they do not establish universal TeX or character-level coverage.
 
 ## Dataset and method
 
-Measured on 2026-09-14 on the user's x86_64 macOS computer, using LuaHBTeX 1.24.0
-(TeX Live 2026), the extension's bundled PDF.js, and the current Algorithms II
-course: 25 lecture inputs, 114 output pages. Sources were copied into independent
+Measured on 2026-09-14 on an x86_64 macOS computer, using LuaHBTeX 1.24.0
+(TeX Live 2026), the extension's bundled PDF.js, and a private set of lecture
+notes: 25 lecture inputs, 114 output pages. Sources were copied into independent
 build directories. Both variants used LuaLaTeX, the same fonts and compatibility
 aliases, identical source content, a fixed source date, and settled auxiliary files.
 
@@ -44,7 +44,7 @@ The worst observation is retained rather than hidden behind the median.
 Tracking covered **12,607 of 168,994 non-whitespace extracted characters (7.46%)**
 with the initial default macro registrations and diagram-label parser. The
 remaining text still uses the existing matcher. This is an explicit coverage
-boundary, not a claim that the whole course is compiler-tracked.
+boundary, not a claim that the whole document is compiler-tracked.
 
 ## Correctness checks
 
@@ -60,7 +60,7 @@ boundary, not a claim that the whole course is compiler-tracked.
   production source resolver, and clipboard transport. Selecting a generated
   number copied its `\proofstep{...}` invocation. Reordered arguments and diagram
   labels copied their attributed source. Existing clipboard and reload tests passed.
-- The complete course's extracted layout text was byte-identical between tracked
+- The complete document's extracted layout text was byte-identical between tracked
   and untracked builds. All **51,994 extracted words** matched in order. Maximum
   word-box coordinate difference was **0.01052 PDF points**.
 - Every page was rasterized at 50 dpi: 62 pages were pixel-identical. The maximum
@@ -86,8 +86,8 @@ provenance would require additional shaping-aware tracking and separate validati
 
 ## Files and reproduction
 
-Raw timing and rendering reports are under `reports/source-tracking-1.6.0/` in the
-local extension repository. The focused fixture and reproducible test/build scripts
+Raw timing and rendering reports were kept locally and are not part of the
+repository. The focused fixture and reproducible test/build scripts
 are included source files. See [the usage and supported-subset guide](compiled-source-tracking.md)
 for build commands and restrictions. The optional tracked PDF coexists with the
 normal pdfLaTeX build; no engine-migration equivalence claim is made here.
@@ -107,9 +107,9 @@ fallback for mixed selections; it does not increase compiler-mark coverage.
 
 Validation: 208 unit/integration tests passed. Browser tests exercised Copy source
 and Go to source on both pdfLaTeX and tracked LuaLaTeX regression PDFs, and on the
-actual 114-page course PDF. Negative tests reject changed relations, wrong or
+actual 114-page lecture-notes PDF. Negative tests reject changed relations, wrong or
 duplicate labels, unknown glyphs, and incomplete brace assemblies. A 21-lookup
-course-file run measured 284 ms cold, 38 ms warm median, and 42 ms warm p95 (53
+run on that PDF measured 284 ms cold, 38 ms warm median, and 42 ms warm p95 (53
 coordinate probes, including source refinement). These are mixed-selection lookup
 times, distinct from the direct compiler-ID lookup benchmark above. TeX's tracking
 hooks are unchanged; the tracked builder additionally publishes auxiliary labels.

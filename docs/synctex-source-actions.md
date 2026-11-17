@@ -231,7 +231,7 @@ For a one-line mapping, **Copy source** produces:
 
 ```text
 \item a nonempty domain $|\M|$;
-prerequisities/first_order_logic_prerequisites.tex:871
+chapters/semantics.tex:87
 ```
 
 For several mapped lines, the location is written as `path:start-end`. A selection
