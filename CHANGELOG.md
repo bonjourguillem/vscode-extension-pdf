@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.6.16 (2026/12/04)
+
+- Add `parag` and `subparag` to statement environments so a titled definition or
+  theorem block copies whole, with displayed formulas, diagrams, and nested
+  `subparag` environments as clickable sub-blocks.
+- Suppress redundant inner paragraphs (and their formula parts) inside an
+  offered statement environment; they still fall back when the enclosing
+  statement exceeds half of the page body.
+- Fix SyncTeX block placement for run-in environment headings and wrapped last
+  lines attributed to a following blank line: a first paragraph sharing its
+  visual line with an environment opening no longer collapses to superscript
+  boxes or drops its wrapped tail.
+
 ## 1.6.15 (2026/10/27)
 
 - Fix slow rendering of PDFs that turn and scale every glyph by its own small

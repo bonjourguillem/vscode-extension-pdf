@@ -202,6 +202,8 @@ const statementEnvironments = new Set([
   'definition',
   'claim',
   'conjecture',
+  'parag',
+  'subparag',
 ]);
 
 /** Block macros and their number of mandatory brace arguments. */
@@ -606,6 +608,10 @@ const headingStart = new RegExp(
   String.raw`^\s*\\(?:${[...Object.keys(headingCommands), 'paragraph', 'subparagraph'].join('|')})\b`,
   'u',
 );
+/** Environments whose opening argument is typeset as a run-in heading on
+ * the same visual line as their first paragraph.
+ */
+const runInEnvironmentStart = /^\s*\\begin\s*\{(?:parag|subparag)\*?\}/u;
 /** Lines that neither start nor end a paragraph. */
 const paragraphIgnorable = /^\s*(?:%.*|\\label\{[^{}]*\}\s*(?:%.*)?)$/u;
 /** Vertical spacing and environment delimiters that may lead a line before
@@ -656,6 +662,25 @@ function findParagraphs(
   }
   const paragraphs: SourceBlock[] = [];
   const displays = blocks.filter((block) => block.kind === 'display');
+  const statements = blocks.filter((block) => block.kind === 'statement');
+  const enclosingStatement = (
+    startOffset: number,
+    endOffset: number,
+  ): SourceBlock | undefined => {
+    let best: SourceBlock | undefined;
+    for (const statement of statements) {
+      if (
+        statement.startOffset <= startOffset &&
+        endOffset <= statement.endOffset &&
+        (!best ||
+          statement.endOffset - statement.startOffset <
+            best.endOffset - best.startOffset)
+      ) {
+        best = statement;
+      }
+    }
+    return best;
+  };
   const hasWords = (from: number, to: number): boolean =>
     /[A-Za-z]{2}/u.test(
       source
@@ -725,6 +750,7 @@ function findParagraphs(
         endOffset <= block.endOffset,
     );
     if (covered || !hasWords(startOffset, endOffset)) return;
+    const enclosing = enclosingStatement(startOffset, endOffset);
     const paragraph: SourceBlock = {
       kind: 'paragraph',
       name: /^\s*\\item\b/u.test(source.slice(startOffset, endOffset))
@@ -734,6 +760,7 @@ function findParagraphs(
       endLine: lineAt(endOffset - 1),
       startOffset,
       endOffset,
+      ...(enclosing ? { within: enclosing.startOffset } : {}),
     };
     if (lead && lead !== 'Proof') {
       const end = statementEnd(paragraph.startLine);
@@ -745,6 +772,7 @@ function findParagraphs(
         endLine: end,
         startOffset,
         endOffset: statementEndOffset,
+        ...(enclosing ? { within: enclosing.startOffset } : {}),
       });
       if (statementEndOffset > endOffset) {
         paragraphs.push({ ...paragraph, within: startOffset });
@@ -804,6 +832,7 @@ function findParagraphs(
       if (
         /^\s*\\item\b/u.test(text) ||
         headingStart.test(text) ||
+        runInEnvironmentStart.test(text) ||
         hasWords(lineStarts[line - 1] + leading, textEnd(line))
       ) {
         first = line;

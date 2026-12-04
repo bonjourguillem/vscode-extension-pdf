@@ -117,15 +117,11 @@ suite('PDF source block regions', () => {
       ']',
       '}1',
     ];
-    // The long exercise's paragraph is too tall to offer as well.
+    // Short offers only the exercise itself (its inner paragraph stands in
+    // only when the exercise is too tall); Long's paragraph is too tall too.
     assert.deepStrictEqual(locate(source, records), [
       [
         'exercise',
-        'main.tex',
-        [{ page: 1, left: 70, top: 90, right: 524, bottom: 104 }],
-      ],
-      [
-        'paragraph',
         'main.tex',
         [{ page: 1, left: 70, top: 90, right: 524, bottom: 104 }],
       ],
@@ -221,6 +217,122 @@ suite('PDF source block regions', () => {
         'tikzpicture',
         'main.tex',
         [{ page: 1, left: 98, top: 218, right: 302, bottom: 302 }],
+      ],
+    ]);
+  });
+
+  test('offers a parag statement whole with its display and subparag sub-blocks', () => {
+    const source = [
+      '\\begin{parag}{Definition: Reduction}',
+      '  Let $A, B \\subseteq \\Sigma^*$ be languages.',
+      '',
+      '  $f$ is a reduction if:',
+      '  \\[w \\in A \\iff f(w) \\in B.\\]',
+      '  and also',
+      '  \\[x \\in A.\\]',
+      '',
+      '  \\begin{subparag}{Intuition}',
+      '    Reductions compare hardness.',
+      '  \\end{subparag}',
+      '\\end{parag}',
+    ].join('\n');
+    const records = (subparagTop: number): string[] => [
+      '{1',
+      box('[', 12, [0, 0, 595, 842, 0]),
+      box('[', 12, [72, 72, 450, 700, 0]),
+      // Run-in heading (line 1) shares visual line 1 with line 2; tail wraps
+      // onto a line attributed to blank line 3.
+      box('(', 3, [72, 100, 450, 8, 2]),
+      point('x', 1, 80, 100),
+      point('x', 2, 150, 100),
+      point('x', 2, 220, 100),
+      point('x', 3, 400, 100),
+      ')',
+      box('(', 3, [72, 112, 450, 8, 2]),
+      point('x', 3, 80, 112),
+      ')',
+      box('(', 5, [72, 130, 450, 8, 2]),
+      point('x', 4, 80, 130),
+      ')',
+      box('(', 5, [200, 150, 120, 10, 4]),
+      point('x', 5, 220, 150),
+      ')',
+      box('(', 7, [72, 170, 450, 8, 2]),
+      point('x', 6, 80, 170),
+      ')',
+      box('(', 7, [200, 190, 80, 10, 4]),
+      point('x', 7, 220, 190),
+      ')',
+      box('(', 11, [72, subparagTop, 450, 8, 2]),
+      point('x', 9, 80, subparagTop),
+      point('x', 10, 150, subparagTop),
+      ')',
+      ']',
+      ']',
+      '}1',
+    ];
+    // When the parag fits, inner paragraphs and their parts stay hidden.
+    assert.deepStrictEqual(
+      locate(source, records(220)).map((block) => (block as unknown[])[0]),
+      ['parag', '\\[', '\\[', 'subparag'],
+    );
+    // When the parag is too tall, its inner paragraphs fall back (including
+    // the wrapped tail line attributed to blank line 3).
+    const fallback = locate(source, records(520));
+    assert.deepStrictEqual(
+      fallback.map((block) => (block as unknown[])[0]),
+      ['paragraph', 'paragraph', '\\[', '\\[', 'subparag'],
+    );
+    assert.deepStrictEqual(fallback[0], [
+      'paragraph',
+      'main.tex',
+      [{ page: 1, left: 70, top: 90, right: 524, bottom: 116 }],
+    ]);
+  });
+
+  test('keeps the full first line after an unknown run-in environment opener', () => {
+    const source = [
+      '\\begin{customnote}{Title}',
+      '  Let $A \\subseteq \\Sigma^*$ and $f: \\Sigma^* \\mapsto \\Sigma^*$ be a function.',
+      '',
+      '  Next.',
+      '\\end{customnote}',
+    ].join('\n');
+    const records = [
+      '{1',
+      box('[', 5, [0, 0, 595, 842, 0]),
+      box('[', 5, [72, 72, 450, 700, 0]),
+      box('(', 3, [72, 100, 450, 8, 2]),
+      point('x', 1, 80, 100),
+      point('x', 2, 140, 100),
+      point('x', 2, 200, 100),
+      // Superscript box on line 2 only; must not become the sole region.
+      box('(', 2, [240, 96, 5, 3, 0]),
+      point('x', 2, 241, 96),
+      ')',
+      point('x', 3, 420, 100),
+      ')',
+      // Wrapped tail line attributed entirely to blank line 3.
+      box('(', 3, [72, 112, 450, 8, 2]),
+      point('x', 3, 80, 112),
+      ')',
+      box('(', 5, [72, 130, 450, 8, 2]),
+      point('x', 4, 80, 130),
+      ')',
+      ']',
+      ']',
+      '}1',
+    ];
+    assert.deepStrictEqual(locate(source, records), [
+      [
+        'paragraph',
+        'main.tex',
+        [{ page: 1, left: 70, top: 90, right: 524, bottom: 116 }],
+      ],
+      [
+        'paragraph',
+        'main.tex',
+        [{ page: 1, left: 70, top: 120, right: 524, bottom: 134 }],
       ],
     ]);
   });

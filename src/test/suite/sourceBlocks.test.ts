@@ -318,6 +318,39 @@ Text after.`;
   test('does not let a stray dollar sign hide later blocks', () => {
     assert.deepStrictEqual(summary('Price: $5.\n\n\\[x\\]'), [['\\[', 3, 3]]);
   });
+
+  test('makes parag and subparag statements with inner fallback paragraphs', () => {
+    const source = String.raw`\begin{parag}{Definition: Reduction}
+  Let $A, B \subseteq \Sigma^*$ be languages.
+
+  $f$ is a reduction if:
+  \[w \in A \iff f(w) \in B.\]
+
+  \begin{subparag}{Intuition}
+    Reductions compare hardness.
+  \end{subparag}
+\end{parag}`;
+    const blocks = findSourceBlocks(source);
+    const paragStart = source.indexOf('\\begin{parag}');
+    const subparagStart = source.indexOf('\\begin{subparag}');
+    assert.deepStrictEqual(
+      blocks.map((block) => [
+        block.kind,
+        block.name,
+        block.startLine,
+        block.endLine,
+        block.within,
+      ]),
+      [
+        ['statement', 'parag', 1, 10, undefined],
+        ['paragraph', 'paragraph', 1, 2, paragStart],
+        ['paragraph', 'paragraph', 4, 5, paragStart],
+        ['display', '\\[', 5, 5, undefined],
+        ['statement', 'subparag', 7, 9, undefined],
+        ['paragraph', 'paragraph', 7, 8, subparagStart],
+      ],
+    );
+  });
 });
 
 suite('Source block excerpts', () => {

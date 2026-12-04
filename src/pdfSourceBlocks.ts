@@ -54,6 +54,8 @@ interface LocatedBlock {
 interface InputBlocks {
   index: number;
   byLine: Map<number, LocatedBlock[]>;
+  blankLines: Set<number>;
+  envOpenLines: Set<number>;
 }
 
 interface PointRecord {
@@ -218,6 +220,14 @@ export function locatePdfSourceBlocks(
       if (!result) {
         try {
           const source = fs.readFileSync(filePath, 'utf8');
+          const blankLines = new Set<number>();
+          const envOpenLines = new Set<number>();
+          const sourceLines = source.split(/\r?\n/u);
+          for (let line = 1; line <= sourceLines.length; line += 1) {
+            const text = sourceLines[line - 1];
+            if (/^\s*$/u.test(text)) blankLines.add(line);
+            else if (/^\s*\\begin\s*\{/u.test(text)) envOpenLines.add(line);
+          }
           const displayPath = displayPathFor(filePath, realRoots);
           const byLine = new Map<number, LocatedBlock[]>();
           const index = sourceList.length;
@@ -234,7 +244,7 @@ export function locatePdfSourceBlocks(
               byLine.set(line, list);
             }
           }
-          result = { index, byLine };
+          result = { index, byLine, blankLines, envOpenLines };
           sources.set(filePath, result);
           sourceList.push(result);
         } catch {
@@ -288,15 +298,27 @@ export function locatePdfSourceBlocks(
       if (known === undefined) {
         const { startLine, endLine } = entry.block;
         const base = entry.sourceIndex * LINE_KEY;
-        const continues = [...container.glyphs.keys()].some(
-          (key) => key >= base && key < base + startLine,
-        );
+        const sourceInfo = sourceList[entry.sourceIndex];
+        const blankLines = sourceInfo?.blankLines;
+        const envOpenLines = sourceInfo?.envOpenLines;
+        const continues = [...container.glyphs.keys()].some((key) => {
+          const line = key - base;
+          return (
+            line >= 0 &&
+            line < startLine &&
+            !(line === startLine - 1 && envOpenLines?.has(line))
+          );
+        });
         let inside = 0;
         let outside = 0;
         for (const [key, count] of container.glyphs) {
           const line = key - base;
           if (line < 0 || line >= LINE_KEY) outside += count;
-          else if (line === endLine + 1 || (continues && line === startLine)) {
+          else if (line === endLine + 1) {
+            // A blank line ends the paragraph before it without setting glyphs
+            // of its own; SyncTeX credits wrapped tail lines to that blank line.
+            if (blankLines?.has(line)) inside += count;
+          } else if (continues && line === startLine) {
             continue;
           } else if (startLine <= line && line <= endLine) inside += count;
           else outside += count;
@@ -501,23 +523,48 @@ export function locatePdfSourceBlocks(
     result.push(block);
   }
   // Offer a block standing in for an enclosing one, such as a part of a
-  // paragraph or the first paragraph of a statement, only when no offered
-  // block enclosing it starts where it is `within`. Larger blocks come first,
-  // so a statement too tall to offer passes to its first paragraph, and that
-  // paragraph, if offered, hides its parts.
+  // paragraph or a paragraph inside a statement, only when no offered
+  // block enclosing it starts where it (or an enclosing stand-in) is `within`.
+  // Larger blocks come first, so a statement too tall to offer passes to its
+  // paragraphs, and a paragraph, if offered, hides its parts.
+  const parentWithin = new Map<
+    string,
+    { endOffset: number; within: number }[]
+  >();
+  for (const { block } of located) {
+    if (block.within !== undefined) {
+      const key = `${block.filePath}\0${block.startOffset}`;
+      const list = parentWithin.get(key) ?? [];
+      list.push({ endOffset: block.endOffset, within: block.within });
+      parentWithin.set(key, list);
+    }
+  }
   const offered = new Map<string, number[]>();
+  const isCovered = (block: PdfSourceBlock): boolean => {
+    if (block.within === undefined) return false;
+    const visited = new Set<number>();
+    const pending = [block.within];
+    while (pending.length > 0) {
+      const start = pending.pop() as number;
+      if (visited.has(start)) continue;
+      visited.add(start);
+      const key = `${block.filePath}\0${start}`;
+      if (offered.get(key)?.some((end) => end >= block.endOffset)) {
+        return true;
+      }
+      for (const parent of parentWithin.get(key) ?? []) {
+        if (parent.endOffset >= block.endOffset) pending.push(parent.within);
+      }
+    }
+    return false;
+  };
   const kept = new Set<PdfSourceBlock>();
   const bySize = [...result].sort(
     (left, right) =>
       right.endOffset - right.startOffset - (left.endOffset - left.startOffset),
   );
   for (const block of bySize) {
-    if (
-      block.within !== undefined &&
-      offered
-        .get(`${block.filePath}\0${block.within}`)
-        ?.some((end) => end >= block.endOffset)
-    ) {
+    if (isCovered(block)) {
       continue;
     }
     const key = `${block.filePath}\0${block.startOffset}`;

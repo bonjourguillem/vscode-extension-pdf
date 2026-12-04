@@ -67,7 +67,7 @@ A block is a small, self-contained unit worth pasting on its own:
 - listings: `lstlisting`, `verbatim`, `minted`, `algorithmic`;
 - statement boxes: `\notetheorem{...}{...}{...}`, `\noteidea{...}{...}`, and the
   environments `exercise`, `theorem`, `lemma`, `proposition`, `corollary`,
-  `definition`, `claim`, and `conjecture`;
+  `definition`, `claim`, `conjecture`, `parag`, and `subparag`;
 - headed statements: a paragraph led by a bold or emphasized statement name, such
   as `\par\medskip\noindent\textbf{Theorem 1.6.}` or `\emph{Example.}`, together
   with everything after it up to the first blank line outside environments opened
