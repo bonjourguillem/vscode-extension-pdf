@@ -449,6 +449,44 @@ function serializePdf(objects, revision) {
     await page.evaluate(message => window.postMessage(message), sourceBlocks);
     console.log('PASS Tools menu shows full-width items above block outlines, without rotation');
 
+    // Find bar stays compact, keeps the selected match uncovered, and ignores
+    // Chromium's benign ResizeObserver loop notifications without wiping the viewer.
+    await page.click('#viewFindButton');
+    await page.fill('#findInput', 'page');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#viewer .textLayer .highlight.selected'));
+    await page.waitForTimeout(200);
+    const wideFind = await page.evaluate(() => {
+      const bar = document.getElementById('findbar').getBoundingClientRect();
+      const match = document.querySelector('#viewer .textLayer .highlight.selected').getBoundingClientRect();
+      return { barHeight: bar.height, barBottom: bar.bottom, matchTop: match.top };
+    });
+    assert.ok(wideFind.barHeight <= 34, `Wide findbar too tall: ${JSON.stringify(wideFind)}`);
+    assert.ok(wideFind.matchTop >= wideFind.barBottom, `Findbar covered match: ${JSON.stringify(wideFind)}`);
+    await page.setViewportSize({ width: 460, height: 900 });
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      window.onerror('ResizeObserver loop completed with undelivered notifications.', '', 0, 0, null);
+    });
+    const narrowFind = await page.evaluate(() => {
+      const bar = document.getElementById('findbar').getBoundingClientRect();
+      const match = document.querySelector('#viewer .textLayer .highlight.selected').getBoundingClientRect();
+      return {
+        viewerAlive: Boolean(document.getElementById('outerContainer')),
+        barHeight: bar.height,
+        barBottom: bar.bottom,
+        matchTop: match.top,
+      };
+    });
+    assert.equal(narrowFind.viewerAlive, true, 'ResizeObserver error wiped the viewer');
+    assert.ok(narrowFind.barHeight <= 60, `Narrow findbar too tall: ${JSON.stringify(narrowFind)}`);
+    assert.ok(narrowFind.matchTop >= narrowFind.barBottom, `Narrow findbar covered match: ${JSON.stringify(narrowFind)}`);
+    await page.click('#viewFindButton');
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.waitForTimeout(200);
+    console.log('PASS Find bar stays compact, keeps matches visible, and survives ResizeObserver notifications');
+
     // R and Shift+R reach PDF.js's keyboard handler but leave pages upright.
     await page.mouse.click(10, 300);
     await page.keyboard.press('h');

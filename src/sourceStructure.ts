@@ -212,11 +212,12 @@ export const DEFAULT_BLOCK_MACROS: Readonly<Record<string, number>> = {
   noteidea: 2,
 };
 
-/** Displayed headings and their number of mandatory brace arguments. A
+/** Displayed headings and their number of mandatory brace arguments (tried in
+ * order when a command has variants such as 4- or 3-argument `\lecture`). A
  * starred form and optional arguments are allowed. Run-in headings such as
  * `\paragraph` are set with the text after them, so they are not blocks.
  */
-const headingCommands: Readonly<Record<string, number>> = {
+const headingCommands: Readonly<Record<string, number | readonly number[]>> = {
   part: 1,
   chapter: 1,
   section: 1,
@@ -224,7 +225,16 @@ const headingCommands: Readonly<Record<string, number>> = {
   subsubsection: 1,
   notehead: 1,
   proofstep: 1,
-  lecture: 4,
+  lecture: [4, 3],
+};
+/** Scaling/boxing wrappers that hold a diagram or table as their final brace
+ * argument. TeX reads all arguments before typesetting them, so SyncTeX
+ * attributes the wrapped diagram or table to the wrapper's closing line.
+ */
+const boxWrapperCommands: Readonly<Record<string, number>> = {
+  resizebox: 3,
+  scalebox: 2,
+  adjustbox: 2,
 };
 /** What may follow a heading on its line when the heading is its own block. */
 const headingLineRest = /^[ \t]*(?:\\label\{[^{}\n]*\}[ \t]*)?(?:%.*)?\r?$/u;
@@ -527,19 +537,58 @@ export function findSourceBlocks(
       // line, so such a heading starts the paragraph instead.
       const offset =
         tokens.lastIndex + (source[tokens.lastIndex] === '*' ? 1 : 0);
-      const end = macroEnd(source, offset, headingCommands[value.slice(1)]);
-      if (end === undefined) continue;
-      const lineEnd = source.indexOf('\n', end);
-      if (
-        !headingLineRest.test(
-          source.slice(end, lineEnd < 0 ? undefined : lineEnd),
-        )
-      ) {
-        continue;
+      const spec = headingCommands[value.slice(1)];
+      const counts: readonly number[] =
+        typeof spec === 'number' ? [spec] : spec;
+      let end: number | undefined;
+      for (const count of counts) {
+        const candidate = macroEnd(source, offset, count);
+        if (candidate === undefined) continue;
+        const lineEnd = source.indexOf('\n', candidate);
+        if (
+          headingLineRest.test(
+            source.slice(candidate, lineEnd < 0 ? undefined : lineEnd),
+          )
+        ) {
+          end = candidate;
+          break;
+        }
       }
+      if (end === undefined) continue;
       blocks.push({
         kind: 'heading',
         name: value.slice(1),
+        startLine: lineAt(start),
+        endLine: lineAt(end - 1),
+        startOffset: start,
+        endOffset: end,
+      });
+      tokens.lastIndex = end;
+    } else if (
+      canOpenBlock &&
+      Object.prototype.hasOwnProperty.call(boxWrapperCommands, value.slice(1))
+    ) {
+      const offset =
+        tokens.lastIndex + (source[tokens.lastIndex] === '*' ? 1 : 0);
+      const end = macroEnd(source, offset, boxWrapperCommands[value.slice(1)]);
+      if (end === undefined) continue;
+      const body = source.slice(offset, end).replace(/(^|[^\\])%.*$/gmu, '$1');
+      let wrapped: { kind: 'diagram' | 'table'; name: string } | undefined;
+      for (const match of body.matchAll(/\\begin\s*\{([A-Za-z@]+\*?)\}/gu)) {
+        const base = match[1].replace(/\*$/u, '');
+        if (blockDiagramEnvironments.has(base)) {
+          wrapped = { kind: 'diagram', name: match[1] };
+          break;
+        }
+        if (tableEnvironments.has(base)) {
+          wrapped = { kind: 'table', name: match[1] };
+          break;
+        }
+      }
+      if (!wrapped) continue;
+      blocks.push({
+        kind: wrapped.kind,
+        name: wrapped.name,
         startLine: lineAt(start),
         endLine: lineAt(end - 1),
         startOffset: start,

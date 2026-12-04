@@ -222,6 +222,106 @@ body {
   line-height: 14px;
 }
 
+/* Keep the Find popup compact so it does not cover the matched text. */
+#findbar {
+  --toolbar-height: 22px;
+  --findbar-padding: 0px;
+  --input-horizontal-padding: 4px;
+  top: calc(var(--pdf-preview-toolbar-height) + 1px);
+  min-width: 0;
+  max-width: calc(100vw - 12px);
+  min-height: 24px;
+  padding: 2px 4px;
+  gap: 2px 4px;
+  border-radius: 4px;
+  align-items: center;
+}
+
+#findbar::before,
+#findbar::after {
+  display: none;
+}
+
+#findbar.wrapContainers {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+#findbar > * {
+  height: auto;
+  min-height: 20px;
+  padding: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+#findbar #findInputContainer {
+  margin-inline-start: 0;
+  gap: 1px;
+}
+
+#findbar #findInputContainer #findInput {
+  width: 130px;
+  min-width: 80px;
+  height: 20px;
+  margin: 0;
+  padding: 0 var(--input-horizontal-padding);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+#findbar .toolbarButton {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+}
+
+#findbar .toolbarButton::before {
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+}
+
+#findbar .splitToolbarButtonSeparator {
+  height: 12px;
+  margin: 3px 1px;
+}
+
+#findbar .toggleButton.toolbarLabel,
+#findbar.wrapContainers .toggleButton.toolbarLabel {
+  margin: 0;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+#findbar #findbarMessageContainer,
+#findbar.wrapContainers #findbarMessageContainer {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  height: auto;
+  gap: 3px;
+}
+
+#findbar #findbarMessageContainer #findResultsCount,
+#findbar.wrapContainers #findbarMessageContainer #findResultsCount,
+#findbar #findbarMessageContainer #findMsg,
+#findbar.wrapContainers #findbarMessageContainer #findMsg {
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
 #recompile[hidden] {
   display: none;
 }

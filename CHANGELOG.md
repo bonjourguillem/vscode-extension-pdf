@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.17 (2026/12/04)
+
+- Make the Find popup compact so it takes a single slim row (or tight wrapped
+  pills on narrow panes) instead of stacking four tall rows, and nudge the
+  viewport whenever a highlighted search match would sit behind the Find popup.
+- Fix the viewer occasionally replacing the document with "An error occurred
+  while loading the file. Please open it again." while searching: ignore benign
+  Chromium `ResizeObserver loop` notifications (triggered when PDF.js resizes
+  the Find bar) and never wipe an already-loaded PDF on runtime errors.
+- Recognize diagrams and tables wrapped in `\resizebox`, `\scalebox`, or
+  `\adjustbox` as blocks through their closing brace so SyncTeX-attributed
+  resized `tikzpicture` and `tabular` blocks remain selectable.
+- Support both 3-argument and 4-argument `\lecture` heading commands.
+- Ignore displaced footnote boxes at the bottom of the page when computing a
+  paragraph or statement block's bounding rectangle.
+
 ## 1.6.16 (2026/12/04)
 
 - Add `parag` and `subparag` to statement environments so a titled definition or

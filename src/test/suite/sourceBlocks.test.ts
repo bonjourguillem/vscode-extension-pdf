@@ -351,6 +351,39 @@ Text after.`;
       ],
     );
   });
+
+  test('recognizes 3-argument lecture headings and resizebox-wrapped diagrams and tables', () => {
+    const source = String.raw`\lecture{2}{Reductions}{
+\begin{itemize}
+  \item Summary item.
+\end{itemize}
+}
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}
+  \node {A};
+\end{tikzpicture}%
+}
+\scalebox{0.9}{
+\begin{tabular}{cc}
+  a & b
+\end{tabular}
+}
+Inline \resizebox{1cm}{!}{word} stays in a paragraph.`;
+    assert.deepStrictEqual(
+      findSourceBlocks(source).map((block) => [
+        block.kind,
+        block.name,
+        block.startLine,
+        block.endLine,
+      ]),
+      [
+        ['heading', 'lecture', 1, 5],
+        ['diagram', 'tikzpicture', 6, 10],
+        ['table', 'tabular', 11, 15],
+        ['paragraph', 'paragraph', 16, 16],
+      ],
+    );
+  });
 });
 
 suite('Source block excerpts', () => {

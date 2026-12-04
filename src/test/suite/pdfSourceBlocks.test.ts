@@ -336,4 +336,73 @@ suite('PDF source block regions', () => {
       ],
     ]);
   });
+
+  test('places a resizebox-wrapped diagram attributed to its closing brace', () => {
+    const source = [
+      '\\resizebox{\\textwidth}{!}{%',
+      '\\begin{tikzpicture}',
+      '  \\node {A};',
+      '\\end{tikzpicture}%',
+      '}',
+    ].join('\n');
+    const records = [
+      '{1',
+      box('[', 5, [0, 0, 595, 842, 0]),
+      box('[', 5, [72, 72, 450, 700, 0]),
+      box('(', 5, [100, 220, 300, 60, 0]),
+      point('x', 5, 150, 220),
+      ')',
+      ']',
+      ']',
+      '}1',
+    ];
+    assert.deepStrictEqual(locate(source, records), [
+      [
+        'tikzpicture',
+        'main.tex',
+        [{ page: 1, left: 98, top: 158, right: 402, bottom: 222 }],
+      ],
+    ]);
+  });
+
+  test('does not stretch a block down to a displaced footnote at the bottom of the page', () => {
+    const source = [
+      '\\begin{subparag}{Proof idea}',
+      '  Main text with a note.\\footnote{Reference at bottom of page.}',
+      '\\end{subparag}',
+      '',
+      'Later paragraph on the same page.',
+    ].join('\n');
+    const records = [
+      '{1',
+      box('[', 5, [0, 0, 595, 842, 0]),
+      box('[', 5, [72, 72, 450, 700, 0]),
+      box('(', 3, [72, 150, 450, 8, 2]),
+      point('x', 1, 80, 150),
+      point('x', 2, 180, 150),
+      ')',
+      box('(', 5, [72, 220, 450, 8, 2]),
+      point('x', 5, 80, 220),
+      ')',
+      // Footnote box at the bottom of the page, attributed to line 2.
+      box('(', 2, [72, 740, 450, 7, 2]),
+      point('x', 2, 80, 740),
+      ')',
+      ']',
+      ']',
+      '}1',
+    ];
+    assert.deepStrictEqual(locate(source, records), [
+      [
+        'subparag',
+        'main.tex',
+        [{ page: 1, left: 70, top: 140, right: 524, bottom: 154 }],
+      ],
+      [
+        'paragraph',
+        'main.tex',
+        [{ page: 1, left: 70, top: 210, right: 524, bottom: 224 }],
+      ],
+    ]);
+  });
 });

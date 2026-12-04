@@ -48,7 +48,14 @@ interface Extent {
 interface LocatedBlock {
   block: PdfSourceBlock;
   sourceIndex: number;
-  extents: Map<number, Extent>;
+  /** Vertically separated clusters of extents on each page. */
+  extents: Map<number, Extent[]>;
+}
+
+interface PageLineBox {
+  sourceIndex: number;
+  line: number;
+  extent: Extent;
 }
 
 interface InputBlocks {
@@ -92,6 +99,28 @@ function union(left: Extent | undefined, right: Extent): Extent {
         bottom: Math.max(left.bottom, right.bottom),
       }
     : { ...right };
+}
+
+/** Maximum vertical gap (in points) merged into one extent band on a page. */
+const BAND_MERGE_GAP = 14;
+
+function addToBands(bands: Extent[], extent: Extent): void {
+  let merged = { ...extent };
+  let write = 0;
+  for (let read = 0; read < bands.length; read += 1) {
+    const band = bands[read];
+    if (
+      merged.top <= band.bottom + BAND_MERGE_GAP &&
+      band.top <= merged.bottom + BAND_MERGE_GAP
+    ) {
+      merged = union(merged, band);
+    } else {
+      bands[write] = band;
+      write += 1;
+    }
+  }
+  bands.length = write;
+  bands.push(merged);
 }
 
 /** LaTeX ships each page as header, body, and footer boxes, and SyncTeX
@@ -262,28 +291,35 @@ export function locatePdfSourceBlocks(
   /** The line being read when the page was shipped out. */
   let shipout: { input: number; line: number } | undefined;
   const stack: Container[] = [];
+  const pageLineBoxes = new Map<number, PageLineBox[]>();
+  const inPageBody = (extent: Extent, box: boolean): boolean => {
+    if (page === undefined) return false;
+    if (!body?.pages.has(page)) return true;
+    const { left, top, right, bottom } = body.extent;
+    const x = (extent.left + extent.right) / 2;
+    const y = (extent.top + extent.bottom) / 2;
+    return !(
+      x < left - MARGIN_TOLERANCE ||
+      x > right + MARGIN_TOLERANCE ||
+      y < top - 1 ||
+      y > bottom + 1 ||
+      (box &&
+        (extent.top < top - 2 ||
+          extent.bottom > bottom + 2 ||
+          (extent.right - extent.left) * (extent.bottom - extent.top) >
+            0.9 * (right - left) * (bottom - top)))
+    );
+  };
   // Points must lie in the page body; boxes must fit inside it without
   // filling it, so the page-level boxes around a block are not used.
   const add = (entry: LocatedBlock, extent: Extent, box = false): void => {
-    if (page === undefined) return;
-    if (body?.pages.has(page)) {
-      const { left, top, right, bottom } = body.extent;
-      const x = (extent.left + extent.right) / 2;
-      const y = (extent.top + extent.bottom) / 2;
-      if (
-        x < left - MARGIN_TOLERANCE ||
-        x > right + MARGIN_TOLERANCE ||
-        y < top - 1 ||
-        y > bottom + 1 ||
-        (box &&
-          (extent.top < top - 2 ||
-            extent.bottom > bottom + 2 ||
-            (extent.right - extent.left) * (extent.bottom - extent.top) >
-              0.9 * (right - left) * (bottom - top)))
-      )
-        return;
+    if (page === undefined || !inPageBody(extent, box)) return;
+    const bands = entry.extents.get(page);
+    if (bands) {
+      addToBands(bands, extent);
+    } else {
+      entry.extents.set(page, [{ ...extent }]);
     }
-    entry.extents.set(page, union(entry.extents.get(page), extent));
   };
   const finish = (container: Container): void => {
     // A box belongs to a block when most of its glyphs come from the block's
@@ -362,6 +398,15 @@ export function locatePdfSourceBlocks(
         }
         const index = Math.floor(median / LINE_KEY);
         const line = median % LINE_KEY;
+        if (
+          page !== undefined &&
+          !container.vertical &&
+          inPageBody(extent, true)
+        ) {
+          const boxes = pageLineBoxes.get(page) ?? [];
+          boxes.push({ sourceIndex: index, line, extent });
+          pageLineBoxes.set(page, boxes);
+        }
         // The median glyph may sit on the neutral line after the block.
         const byLine = sourceList[index]?.byLine;
         const candidates = new Set([
@@ -496,17 +541,55 @@ export function locatePdfSourceBlocks(
     }
   }
 
+  const mergePageBands = (
+    pageNumber: number,
+    entry: LocatedBlock,
+    bands: readonly Extent[],
+  ): Extent => {
+    const sorted = [...bands].sort((left, right) => left.top - right.top);
+    let combined = sorted[0];
+    if (sorted.length === 1) return combined;
+    const isProse =
+      entry.block.kind === 'paragraph' || entry.block.kind === 'statement';
+    const linesOnPage = isProse ? (pageLineBoxes.get(pageNumber) ?? []) : [];
+    for (let index = 1; index < sorted.length; index += 1) {
+      const band = sorted[index];
+      // A footnote or bottom insertion attributed to a line inside this block
+      // sits below strictly later source lines from the same file; do not
+      // stretch the block's box across unrelated intervening text to reach it.
+      const displaced =
+        isProse &&
+        linesOnPage.some(
+          (other) =>
+            other.sourceIndex === entry.sourceIndex &&
+            other.line > entry.block.endLine &&
+            other.extent.top >= combined.top &&
+            other.extent.bottom <= band.top + 2 &&
+            other.extent.left < band.right &&
+            band.left < other.extent.right,
+        );
+      if (!displaced) {
+        combined = union(combined, band);
+      }
+    }
+    return combined;
+  };
+
   const result: PdfSourceBlock[] = [];
-  for (const { block, extents } of located) {
+  for (const entry of located) {
+    const { block, extents } = entry;
     block.rects = [...extents]
       .sort(([left], [right]) => left - right)
-      .map(([pageNumber, extent]) => ({
-        page: pageNumber,
-        left: round(extent.left - RECT_PADDING),
-        top: round(extent.top - RECT_PADDING),
-        right: round(extent.right + RECT_PADDING),
-        bottom: round(extent.bottom + RECT_PADDING),
-      }));
+      .map(([pageNumber, bands]) => {
+        const extent = mergePageBands(pageNumber, entry, bands);
+        return {
+          page: pageNumber,
+          left: round(extent.left - RECT_PADDING),
+          top: round(extent.top - RECT_PADDING),
+          right: round(extent.right + RECT_PADDING),
+          bottom: round(extent.bottom + RECT_PADDING),
+        };
+      });
     if (block.rects.length === 0) continue;
     const maxHeight = MAX_HEIGHT[block.kind];
     const height = block.rects.reduce(
