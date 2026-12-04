@@ -81,6 +81,11 @@ interface Container {
   /** Glyph records inside, counted by source file and line. */
   glyphs: Map<number, number>;
   glyphCount: number;
+  /** Fallback kern/glue records used when an engine (such as XeTeX on OpenType
+   * prose) emits no `x` glyph records inside a horizontal box.
+   */
+  fallbackGlyphs: Map<number, number>;
+  fallbackGlyphCount: number;
 }
 
 const boxRecord =
@@ -123,6 +128,103 @@ function addToBands(bands: Extent[], extent: Extent): void {
   bands.push(merged);
 }
 
+interface SynctexEngineConventions {
+  /** pdfTeX and XeTeX anchor vertical boxes (`[` / `v`) at their baseline
+   * (`y - height` to `y + depth`), whereas LuaTeX anchors them at their
+   * top-left corner (`y` to `y + height + depth`).
+   */
+  verticalBaseline: boolean;
+  /** XeTeX omits `x` glyph records for OpenType text runs, emitting `k`/`g`
+   * records instead while still emitting `x` for math symbols.
+   */
+  sparseGlyphRecords: boolean;
+}
+
+/** Detect the engine's SyncTeX vertical-box anchoring and glyph-record style
+ * directly from the file geometry, without guessing from compiler names.
+ */
+function detectSynctexConventions(
+  lines: readonly string[],
+): SynctexEngineConventions {
+  const vboxes: { y: number; height: number; depth: number }[] = [];
+  const stack: { vertical: boolean; xCount: number; kgCount: number }[] = [];
+  let page: number | undefined;
+  let baselineVotes = 0;
+  let topVotes = 0;
+  let proseHboxesWithX = 0;
+  let proseHboxesWithoutX = 0;
+  const vote = (childY: number): void => {
+    for (let index = vboxes.length - 1; index >= 0; index -= 1) {
+      const vbox = vboxes[index];
+      if (vbox.height <= 1) continue;
+      if (childY < vbox.y - 1 && childY >= vbox.y - vbox.height - 2) {
+        baselineVotes += 1;
+        return;
+      }
+      if (
+        childY > vbox.y + vbox.depth + 1 &&
+        childY <= vbox.y + vbox.height + vbox.depth + 2
+      ) {
+        topVotes += 1;
+        return;
+      }
+    }
+  };
+  for (const line of lines) {
+    const first = line[0];
+    if (first === '{') {
+      page = Number(line.slice(1));
+      vboxes.length = 0;
+      stack.length = 0;
+    } else if (first === '}') {
+      page = undefined;
+      vboxes.length = 0;
+      stack.length = 0;
+    } else if (page === undefined) {
+      continue;
+    } else if (first === '[' || first === '(') {
+      const match = boxRecord.exec(line);
+      if (!match) continue;
+      const y = Number(match[5]) / SYNCTEX_UNIT;
+      const height = Number(match[7]) / SYNCTEX_UNIT;
+      const depth = Number(match[8]) / SYNCTEX_UNIT;
+      if (first === '[') {
+        vboxes.push({ y, height, depth });
+        stack.push({ vertical: true, xCount: 0, kgCount: 0 });
+      } else {
+        if (baselineVotes + topVotes < 64) vote(y);
+        stack.push({ vertical: false, xCount: 0, kgCount: 0 });
+      }
+    } else if (first === ']' || first === ')') {
+      const closed = stack.pop();
+      if (!closed) continue;
+      if (closed.vertical) {
+        vboxes.pop();
+      } else if (closed.kgCount >= 3) {
+        if (closed.xCount > 0) proseHboxesWithX += 1;
+        else proseHboxesWithoutX += 1;
+      }
+    } else {
+      const match = pointRecord.exec(line);
+      if (match) {
+        if (baselineVotes + topVotes < 64) {
+          vote(Number(match[5]) / SYNCTEX_UNIT);
+        }
+        const top = stack[stack.length - 1];
+        if (top && !top.vertical) {
+          if (match[1] === 'x') top.xCount += 1;
+          else if (match[1] === 'k' || match[1] === 'g') top.kgCount += 1;
+        }
+      }
+    }
+  }
+  return {
+    verticalBaseline: baselineVotes > topVotes,
+    sparseGlyphRecords:
+      proseHboxesWithoutX > 0 && proseHboxesWithoutX >= proseHboxesWithX,
+  };
+}
+
 /** LaTeX ships each page as header, body, and footer boxes, and SyncTeX
  * attributes the header and footer to whatever body line triggered the page
  * break. The body box has the same position and size on most pages; find it
@@ -132,6 +234,7 @@ function findBodyBox(
   lines: readonly string[],
   xOffset: number,
   yOffset: number,
+  verticalBaseline: boolean,
 ): { extent: Extent; pages: Set<number> } | undefined {
   const pagesByKey = new Map<string, Set<number>>();
   const geometry = new Map<string, Extent>();
@@ -162,10 +265,12 @@ function findBodyBox(
       const match = boxRecord.exec(line);
       if (match && first === '[' && depth <= MAX_BODY_SEARCH_DEPTH) {
         const left = Number(match[4]) / SYNCTEX_UNIT + xOffset;
-        const top = Number(match[5]) / SYNCTEX_UNIT + yOffset;
+        const y = Number(match[5]) / SYNCTEX_UNIT + yOffset;
         const width = Number(match[6]) / SYNCTEX_UNIT;
         const height = Number(match[7]) / SYNCTEX_UNIT;
         const boxDepth = Number(match[8]) / SYNCTEX_UNIT;
+        const top = verticalBaseline ? y - height : y;
+        const bottom = verticalBaseline ? y + boxDepth : y + height + boxDepth;
         if (width > 0 && height > 0) {
           const key = [left, top, width, height]
             .map((value) => value.toFixed(1))
@@ -174,7 +279,7 @@ function findBodyBox(
             left,
             top,
             right: left + width,
-            bottom: top + height + boxDepth,
+            bottom,
           });
           candidates.push({ key, height });
         }
@@ -228,7 +333,9 @@ export function locatePdfSourceBlocks(
     if (offset && offset[1] === 'Y') yOffset = Number(offset[2]) / SYNCTEX_UNIT;
     if (line.startsWith('{')) break;
   }
-  const body = findBodyBox(lines, xOffset, yOffset);
+  const { verticalBaseline, sparseGlyphRecords } =
+    detectSynctexConventions(lines);
+  const body = findBodyBox(lines, xOffset, yOffset, verticalBaseline);
 
   const inputNames = new Map<number, string>();
   const inputs = new Map<number, InputBlocks | null>();
@@ -327,9 +434,15 @@ export function locatePdfSourceBlocks(
     // a paragraph into lines. So glyphs on the line just after the block are
     // neutral, and so are glyphs on its first line in a box that continues
     // earlier lines: the end of the preceding paragraph.
+    const activeGlyphs =
+      container.glyphCount > 0 ? container.glyphs : container.fallbackGlyphs;
+    const activeGlyphCount =
+      container.glyphCount > 0
+        ? container.glyphCount
+        : container.fallbackGlyphCount;
     const memo = new Map<LocatedBlock, boolean>();
     const belongs = (entry: LocatedBlock): boolean => {
-      if (container.glyphCount === 0) return true;
+      if (activeGlyphCount === 0) return true;
       let known = memo.get(entry);
       if (known === undefined) {
         const { startLine, endLine } = entry.block;
@@ -337,7 +450,7 @@ export function locatePdfSourceBlocks(
         const sourceInfo = sourceList[entry.sourceIndex];
         const blankLines = sourceInfo?.blankLines;
         const envOpenLines = sourceInfo?.envOpenLines;
-        const continues = [...container.glyphs.keys()].some((key) => {
+        const continues = [...activeGlyphs.keys()].some((key) => {
           const line = key - base;
           return (
             line >= 0 &&
@@ -347,7 +460,7 @@ export function locatePdfSourceBlocks(
         });
         let inside = 0;
         let outside = 0;
-        for (const [key, count] of container.glyphs) {
+        for (const [key, count] of activeGlyphs) {
           const line = key - base;
           if (line < 0 || line >= LINE_KEY) outside += count;
           else if (line === endLine + 1) {
@@ -377,7 +490,7 @@ export function locatePdfSourceBlocks(
       extent.right > extent.left &&
       extent.bottom > extent.top
     ) {
-      if (container.glyphCount === 0) {
+      if (activeGlyphCount === 0) {
         // An empty box, such as a TikZ picture without text, is packaged
         // at the block's closing line. Its first line may also carry the
         // box ending the preceding paragraph.
@@ -388,13 +501,13 @@ export function locatePdfSourceBlocks(
         }
       } else {
         // A block holding most of the glyphs holds the median one.
-        const keys = [...container.glyphs.keys()].sort((a, b) => a - b);
+        const keys = [...activeGlyphs.keys()].sort((a, b) => a - b);
         let seen = 0;
         let median = keys[0];
         for (const key of keys) {
-          seen += container.glyphs.get(key) ?? 0;
+          seen += activeGlyphs.get(key) ?? 0;
           median = key;
-          if (seen * 2 >= container.glyphCount) break;
+          if (seen * 2 >= activeGlyphCount) break;
         }
         const index = Math.floor(median / LINE_KEY);
         const line = median % LINE_KEY;
@@ -427,6 +540,12 @@ export function locatePdfSourceBlocks(
       into.set(key, (into.get(key) ?? 0) + count);
     parent.glyphs = into;
     parent.glyphCount += container.glyphCount;
+    let [fbInto, fbFrom] = [parent.fallbackGlyphs, container.fallbackGlyphs];
+    if (fbInto.size < fbFrom.size) [fbInto, fbFrom] = [fbFrom, fbInto];
+    for (const [key, count] of fbFrom)
+      fbInto.set(key, (fbInto.get(key) ?? 0) + count);
+    parent.fallbackGlyphs = fbInto;
+    parent.fallbackGlyphCount += container.fallbackGlyphCount;
   };
   const containerFor = (match: RegExpExecArray): Container => {
     const x = Number(match[4]) / SYNCTEX_UNIT + xOffset;
@@ -434,10 +553,11 @@ export function locatePdfSourceBlocks(
     const width = Number(match[6]) / SYNCTEX_UNIT;
     const height = Number(match[7]) / SYNCTEX_UNIT;
     const depth = Number(match[8]) / SYNCTEX_UNIT;
-    // SyncTeX places vertical boxes at their top-left corner and horizontal
-    // boxes at their baseline.
+    // LuaTeX places vertical boxes at their top-left corner, whereas pdfTeX
+    // and XeTeX place them at their baseline just like horizontal boxes.
     const vertical = match[1] === '[' || match[1] === 'v';
-    const top = vertical ? y : y - height;
+    const topAnchored = vertical && !verticalBaseline;
+    const top = topAnchored ? y : y - height;
     return {
       vertical,
       input: Number(match[2]),
@@ -446,13 +566,15 @@ export function locatePdfSourceBlocks(
         left: Math.min(x, x + width),
         top,
         right: Math.max(x, x + width),
-        bottom: vertical ? y + height + depth : y + depth,
+        bottom: topAnchored ? y + height + depth : y + depth,
       },
       height,
       depth,
       points: [],
       glyphs: new Map(),
       glyphCount: 0,
+      fallbackGlyphs: new Map(),
+      fallbackGlyphCount: 0,
     };
   };
 
@@ -506,11 +628,25 @@ export function locatePdfSourceBlocks(
       ) {
         continue;
       }
-      // Glue is often credited to the line where its list was packaged.
-      if (match[1] === 'x') {
+      // Glue is often credited to the line where its list was packaged, so
+      // prefer `x` glyph records; for engines like XeTeX that omit `x` on
+      // OpenType prose, count `k`/`g` inside horizontal lines alongside `x`.
+      if (
+        match[1] === 'x' ||
+        (sparseGlyphRecords &&
+          !parent.vertical &&
+          (match[1] === 'k' || match[1] === 'g'))
+      ) {
         const key = sourceBlocks.index * LINE_KEY + sourceLine;
         parent.glyphs.set(key, (parent.glyphs.get(key) ?? 0) + 1);
         parent.glyphCount += 1;
+      } else if (!parent.vertical && (match[1] === 'k' || match[1] === 'g')) {
+        const key = sourceBlocks.index * LINE_KEY + sourceLine;
+        parent.fallbackGlyphs.set(
+          key,
+          (parent.fallbackGlyphs.get(key) ?? 0) + 1,
+        );
+        parent.fallbackGlyphCount += 1;
       }
       const x = Number(match[4]) / SYNCTEX_UNIT + xOffset;
       const y = Number(match[5]) / SYNCTEX_UNIT + yOffset;

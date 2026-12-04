@@ -277,3 +277,34 @@ Generated files can still be ignored by Git. A typical project `.gitignore` incl
 
 Ignoring these files affects only version control; do not delete the local PDF or
 SyncTeX data while using source navigation.
+
+## Agent workflow (`AGENTS.md` / `CLAUDE.md`)
+
+When editing LaTeX with an LLM coding agent in VS Code (Claude Code, Antigravity,
+Codex, etc.), add a short build rule to your repository's `AGENTS.md` or
+`CLAUDE.md`:
+
+````markdown
+## Building the PDF
+
+After editing any `.tex`, `.sty`, or `.tikz` file, recompile with SyncTeX
+enabled so the open PDF in VS Code updates automatically:
+
+```bash
+latexmk -pdf -synctex=1 -interaction=nonstopmode -halt-on-error main.tex
+```
+````
+
+```
+
+With the PDF open beside your agent in VS Code:
+
+1. Hold **Shift** and click any formula, diagram, theorem, or paragraph (or
+   select text and press <kbd>Cmd+C</kbd>) to copy its exact LaTeX and
+   `path:lines`.
+2. Paste it into your agent and ask it to fix a formula, adjust a diagram, or
+   explain a step.
+3. Once the agent edits the source and runs `latexmk`, the open PDF reloads
+   automatically on the same page, zoom level, and scroll position, and the
+   Shift block outlines update for the new build.
+```

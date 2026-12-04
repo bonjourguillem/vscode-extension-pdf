@@ -30,7 +30,7 @@ suite('Whole-PDF regression baseline', () => {
     kinds: { line: { exact: 1 } },
     errors: 0,
   };
-  const check = (current: DocumentResult) =>
+  const check = (current: DocumentResult): string[] =>
     helper.compareCorpusBaseline(
       { documents: [current] },
       { documents: [baseline] },

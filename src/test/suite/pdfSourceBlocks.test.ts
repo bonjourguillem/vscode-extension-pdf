@@ -405,4 +405,93 @@ suite('PDF source block regions', () => {
       ],
     ]);
   });
+
+  test('locates blocks when vertical boxes use baseline anchoring (pdfTeX/XeTeX)', () => {
+    const source = [
+      'A planar graph has no crossing edges.',
+      '',
+      '\\begin{equation}',
+      '  V - E + F = 2.',
+      '\\end{equation}',
+    ].join('\n');
+    const records = [
+      '{1',
+      // Baseline-anchored vertical boxes: y is the bottom of height (y - height is top).
+      box('[', 5, [0, 842, 595, 842, 0]),
+      box('[', 5, [72, 772, 450, 700, 0]),
+      box('(', 1, [72, 120, 450, 8, 2]),
+      point('x', 1, 80, 120),
+      point('x', 1, 200, 120),
+      ')',
+      box('(', 5, [150, 160, 200, 12, 4]),
+      point('x', 4, 160, 160),
+      point('x', 4, 240, 160),
+      ')',
+      ']',
+      // Footer outside the page body (y = 810 > 772).
+      box('(', 5, [72, 810, 450, 10, 2]),
+      point('x', 5, 290, 810),
+      ')',
+      ']',
+      '}1',
+    ];
+    assert.deepStrictEqual(locate(source, records), [
+      [
+        'paragraph',
+        'main.tex',
+        [{ page: 1, left: 70, top: 110, right: 524, bottom: 124 }],
+      ],
+      [
+        'equation',
+        'main.tex',
+        [{ page: 1, left: 148, top: 146, right: 352, bottom: 166 }],
+      ],
+    ]);
+  });
+
+  test('locates blocks with XeTeX-style k/g prose records beside math x records', () => {
+    const source = [
+      '\\begin{theorem}',
+      'For any connected planar graph with $V$ vertices,',
+      '\\[',
+      '  V - E + F = 2.',
+      '\\]',
+      '\\end{theorem}',
+    ].join('\n');
+    const records = [
+      '{1',
+      box('[', 6, [0, 842, 595, 842, 0]),
+      box('[', 6, [72, 772, 450, 700, 0]),
+      // Enclosing theorem box containing a prose line (k/g records, no x)
+      // and a math display (x records).
+      box('(', 6, [72, 180, 450, 70, 0]),
+      box('(', 2, [72, 130, 450, 8, 2]),
+      point('k', 2, 100, 130),
+      point('k', 2, 140, 130),
+      point('k', 2, 180, 130),
+      point('g', 2, 220, 130),
+      ')',
+      box('(', 5, [170, 165, 160, 10, 3]),
+      point('x', 4, 180, 165),
+      point('x', 4, 210, 165),
+      point('x', 4, 240, 165),
+      ')',
+      ')',
+      ']',
+      ']',
+      '}1',
+    ];
+    assert.deepStrictEqual(locate(source, records), [
+      [
+        'theorem',
+        'main.tex',
+        [{ page: 1, left: 70, top: 108, right: 524, bottom: 182 }],
+      ],
+      [
+        '\\[',
+        'main.tex',
+        [{ page: 1, left: 168, top: 153, right: 332, bottom: 170 }],
+      ],
+    ]);
+  });
 });

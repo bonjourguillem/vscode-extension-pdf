@@ -129,8 +129,15 @@ export class PdfPreview extends Disposable {
       }),
     );
 
+    const pdfDir = vscode.Uri.file(path.dirname(resource.fsPath));
+    const synctexPrefix = `${path.basename(resource.fsPath, path.extname(resource.fsPath))}.synctex`;
+    // Watch the containing directory with a wildcard so PDF paths containing
+    // glob metacharacters (such as `[2026]` or `(draft)`) and Windows paths
+    // still trigger reloads and SyncTeX block refreshes reliably.
     const watcher = this._register(
-      vscode.workspace.createFileSystemWatcher(resource.fsPath),
+      vscode.workspace.createFileSystemWatcher(
+        new vscode.RelativePattern(pdfDir, '*'),
+      ),
     );
     const fileChanges = this._register(
       new PdfFileChangeCoordinator({
@@ -149,25 +156,14 @@ export class PdfPreview extends Disposable {
     const reconcile = (event: vscode.Uri): void => {
       if (event.toString() === this.resource.toString()) {
         fileChanges.notify();
+      } else if (path.basename(event.fsPath).startsWith(synctexPrefix)) {
+        // Compilers can finish the SyncTeX file after the PDF.
+        this.scheduleSourceBlocks();
       }
     };
     this._register(watcher.onDidChange(reconcile));
     this._register(watcher.onDidCreate(reconcile));
     this._register(watcher.onDidDelete(reconcile));
-
-    // Compilers can finish the SyncTeX file after the PDF.
-    const synctexWatcher = this._register(
-      vscode.workspace.createFileSystemWatcher(
-        new vscode.RelativePattern(
-          vscode.Uri.file(path.dirname(resource.fsPath)),
-          `${path.basename(resource.fsPath, path.extname(resource.fsPath))}.synctex*`,
-        ),
-      ),
-    );
-    const synctexChanged = (): void => this.scheduleSourceBlocks();
-    this._register(synctexWatcher.onDidChange(synctexChanged));
-    this._register(synctexWatcher.onDidCreate(synctexChanged));
-    this._register(synctexWatcher.onDidDelete(synctexChanged));
 
     // VS Code shares its underlying file watching infrastructure. Ignore
     // unrelated events once the first dependency scan has completed.

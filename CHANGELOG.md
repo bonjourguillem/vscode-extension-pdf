@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.6.18 (2026/12/04)
+
+- Enable Shift block-copy outlines for `pdfLaTeX` and `XeLaTeX` builds (in
+  addition to `LuaLaTeX`) by detecting vertical-box baseline vs. top-left
+  anchoring directly from SyncTeX geometry and falling back to `k`/`g` records
+  on `XeTeX` OpenType prose lines.
+- Watch the PDF's containing directory via `RelativePattern` so auto-reload and
+  SyncTeX block updates work reliably in folders containing glob metacharacters
+  (such as `[2026]` or `(draft)`) and on Windows paths.
+- Keep Shift+drag block outlines updating when newly scrolled pages finish
+  rendering after Shift is released, and clamp the `#latexBlockStatus` toast
+  vertically so it never clips off the bottom of the viewport.
+- Update README and setup documentation with the LaTeX + LLM agent (`AGENTS.md`)
+  workflow, full-loop demo video/GIF, and annotated screenshots.
+
 ## 1.6.17 (2026/12/04)
 
 - Make the Find popup compact so it takes a single slim row (or tight wrapped

@@ -2,7 +2,7 @@
   "name": "pdf-local",
   "displayName": "PDF Viewer for LaTeX",
   "description": "PDF viewer that maps selections in a LaTeX PDF back to the source with SyncTeX: copy or open the exact LaTeX with its file:line, copy whole blocks, and rebuild or refresh in place.",
-  "version": "1.6.17",
+  "version": "1.6.18",
   "publisher": "guillemmassague",
   "engines": {
     "vscode": "^1.134.0"

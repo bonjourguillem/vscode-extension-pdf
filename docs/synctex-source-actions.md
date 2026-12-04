@@ -112,11 +112,13 @@ saved after the PDF was built. Recompile first. Unsaved editor changes do not
 matter: the saved file is what the PDF shows.
 
 The extension finds the blocks in every `.tex` input recorded by SyncTeX inside the
-open workspace. It places each block using the SyncTeX boxes in which most glyphs
-come from the block's lines. It ignores page headers and footers, nodes recreated
-while a page is shipped out, and the few glyphs TeX credits to the line being read
-when it breaks a paragraph into lines. A block without typeset content, such as
-one excluded by a conditional, is not offered.
+open workspace, supporting `pdfLaTeX`, `XeLaTeX`, and `LuaLaTeX` SyncTeX files. It
+detects whether vertical boxes are baseline-anchored (`pdfTeX`/`XeTeX`) or
+top-anchored (`LuaTeX`) from the file geometry, places each block using the SyncTeX
+boxes in which most glyphs come from the block's lines, and ignores page headers and
+footers, nodes recreated while a page is shipped out, and the few glyphs TeX credits
+to the line being read when it breaks a paragraph into lines. A block without typeset
+content, such as one excluded by a conditional, is not offered.
 
 ## Recompilation and outdated PDFs
 
