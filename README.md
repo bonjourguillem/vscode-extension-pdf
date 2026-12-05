@@ -160,6 +160,37 @@ Whenever the agent finishes compiling:
 | Build the current LaTeX document        | Cmd+Shift+B             | Ctrl+Shift+B            |
 | Search inside PDF (compact Find bar)    | Cmd+F                   | Ctrl+F                  |
 
+### Recommended VS Code shortcuts
+
+If you keep your LLM agent (Claude Code, Antigravity, Codex) in VS Code's
+secondary sidebar, two short `keybindings.json` entries make the reading ↔
+prompting loop one keystroke:
+
+- **`Cmd+N`** — toggle the right-side agent sidebar so the PDF fills the screen
+  while reading and opens the chat instantly when you copy a block.
+- **`Cmd+M`** — trigger **Build Current LaTeX Document** and toggle the agent
+  sidebar together, so one chord recompiles and returns you to the full-width
+  PDF.
+
+```json
+[
+  {
+    "key": "cmd+n",
+    "command": "workbench.action.toggleAuxiliaryBar"
+  },
+  {
+    "key": "cmd+m",
+    "command": "runCommands",
+    "args": {
+      "commands": [
+        "pdf.preview.buildDocument",
+        "workbench.action.toggleAuxiliaryBar"
+      ]
+    }
+  }
+]
+```
+
 ## Requirements
 
 - VS Code 1.134 or newer.
