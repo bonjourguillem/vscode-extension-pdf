@@ -677,10 +677,52 @@ const leadingBreaks = new RegExp(
 const statementLead =
   /^\\(?:textbf|textsc|textit|emph)\{\s*(Theorem|Lemma|Proposition|Corollary|Definition|Claim|Conjecture|Exercise|Example|Remark|Algorithm|Fact|Observation|Problem|Proof)\b/u;
 
+/** Whether `text` contains a closed, non-empty inline math span (`$...$` or
+ * `\(...\)`). Display delimiters (`$$`, `\[`), escaped `$`, and unclosed `$`
+ * are ignored.
+ */
+function hasInlineMath(text: string): boolean {
+  let mode: '$' | '\\(' | undefined;
+  let hasNonSpace = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === '\\') {
+      const next = text[index + 1];
+      if (next === undefined) break;
+      if (!mode && next === '(') {
+        mode = '\\(';
+        hasNonSpace = false;
+      } else if (mode === '\\(' && next === ')') {
+        if (hasNonSpace) return true;
+        mode = undefined;
+      } else if (mode) {
+        hasNonSpace = true;
+      }
+      index += 1;
+    } else if (character === '$') {
+      if (text[index + 1] === '$') {
+        index += 1;
+        continue;
+      }
+      if (mode === '$') {
+        if (hasNonSpace) return true;
+        mode = undefined;
+      } else if (!mode) {
+        mode = '$';
+        hasNonSpace = false;
+      }
+    } else if (mode && !/\s/u.test(character)) {
+      hasNonSpace = true;
+    }
+  }
+  return false;
+}
+
 /** Paragraphs and list items between blank lines, headings, and environment
  * boundaries, as TeX would set them. A displayed formula belongs to the
  * paragraph around it; other blocks, such as diagrams, separate paragraphs.
- * A paragraph that is only one block, or has no words, is not offered.
+ * A paragraph that is only one block, or has no visible content, is not
+ * offered.
  *
  * A paragraph led by a statement name, such as `\textbf{Theorem 1.6.}`, opens
  * a statement running to the first blank line outside the environments
@@ -730,14 +772,16 @@ function findParagraphs(
     }
     return best;
   };
-  const hasWords = (from: number, to: number): boolean =>
-    /[A-Za-z]{2}/u.test(
-      source
-        .slice(from, to)
-        .replace(/(^|[^\\])%.*$/gmu, '$1')
-        .replace(/\\(?:label|ref|eqref|cite|begin|end)\{[^{}]*\}/gu, '')
-        .replace(/\\[A-Za-z@]+/gu, ''),
-    );
+  const hasContent = (from: number, to: number, isItem = false): boolean => {
+    const visible = source
+      .slice(from, to)
+      .replace(/(^|[^\\])%.*$/gmu, '$1')
+      .replace(/\\(?:label|ref|eqref|cite|begin|end)\{[^{}]*\}/gu, '');
+    if (hasInlineMath(visible)) return true;
+    const stripped = visible.replace(/\\[A-Za-z@]+/gu, '');
+    if (/\p{L}{2}/u.test(stripped)) return true;
+    return isItem && /[\p{L}\d]/u.test(stripped);
+  };
   const lineAt = (offset: number): number => {
     let line = 1;
     while (line < lineStarts.length && lineStarts[line] <= offset) line += 1;
@@ -798,13 +842,12 @@ function findParagraphs(
         block.startOffset <= startOffset &&
         endOffset <= block.endOffset,
     );
-    if (covered || !hasWords(startOffset, endOffset)) return;
+    const isItem = /^\s*\\item\b/u.test(source.slice(startOffset, endOffset));
+    if (covered || !hasContent(startOffset, endOffset, isItem)) return;
     const enclosing = enclosingStatement(startOffset, endOffset);
     const paragraph: SourceBlock = {
       kind: 'paragraph',
-      name: /^\s*\\item\b/u.test(source.slice(startOffset, endOffset))
-        ? 'item'
-        : 'paragraph',
+      name: isItem ? 'item' : 'paragraph',
       startLine: lineAt(startOffset),
       endLine: lineAt(endOffset - 1),
       startOffset,
@@ -837,7 +880,7 @@ function findParagraphs(
     let partStart = startOffset;
     const parts: SourceBlock[] = [];
     const addPart = (to: number): void => {
-      if (hasWords(partStart, to)) {
+      if (hasContent(partStart, to)) {
         parts.push({
           kind: 'paragraph',
           name: 'part',
@@ -853,7 +896,9 @@ function findParagraphs(
       if (display.startOffset < partStart || display.endOffset > endOffset) {
         continue;
       }
-      if (hasWords(partStart, display.startOffset)) addPart(display.endOffset);
+      if (hasContent(partStart, display.startOffset)) {
+        addPart(display.endOffset);
+      }
       partStart =
         display.endLine < lines.length
           ? textStart(display.endLine + 1)
@@ -882,7 +927,7 @@ function findParagraphs(
         /^\s*\\item\b/u.test(text) ||
         headingStart.test(text) ||
         runInEnvironmentStart.test(text) ||
-        hasWords(lineStarts[line - 1] + leading, textEnd(line))
+        hasContent(lineStarts[line - 1] + leading, textEnd(line))
       ) {
         first = line;
         last = line;

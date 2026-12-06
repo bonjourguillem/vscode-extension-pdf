@@ -1,0 +1,109 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{tikz}
+
+\newtheorem{theorem}{Theorem}
+\newenvironment{parag}[1]{\par\medskip\noindent\textbf{#1.}\ }{\par\medskip}
+\newenvironment{subparag}[1]{\par\smallskip\noindent\textit{#1.}\ }{\par\smallskip}
+\newcommand{\lang}[1]{\mathsf{#1}}
+
+\begin{document}
+
+\section{Block Coverage Stress Test}
+
+\subsection{Math-only items and wrapped tail lines}
+
+Another, more formal argument, is to suppose for contradiction that there exists some Turing machine $N$ that decides $\lang{DIAG}$. Since we listed all Turing machines, it must be in the list $N = M_i$, and therefore we notice that the following propositions are equivalent:
+\begin{itemize}
+  \item $M_i\left(\left\langle M_i \right\rangle\right) = 1$.
+  \item $\alpha = \beta$.
+  \item \(\emptyset\).
+  \item 42.
+  \item $\sum_{i=1}^n x_i = \sum_{i=1}^n y_i$.
+  \item Since $M_i$ decides $\lang{DIAG}$, we have $\left\langle M_i \right\rangle \in \lang{DIAG}$, and this item deliberately wraps onto a second line right before the closing environment boundary so the tail is tested.
+\end{itemize}
+
+This is however a direct contradiction.
+
+\qed
+
+\begin{enumerate}
+  \item $P + \mathcal{O} = \mathcal{O} + P = P$.
+  \item Second enumerated item with inline math $f(x) = x^2$.
+\end{enumerate}
+
+$A = B$.
+
+\subsection{Displayed formulas, footnotes, and statements}
+
+Consider a paragraph with a footnote\footnote{This footnote sits at the bottom of the page and must not stretch the paragraph box.} and an embedded display formula:
+\[
+  C(f) \leq s(f) \, bs(f),
+\]
+followed by a concluding sentence that continues the same paragraph.
+
+\begin{equation}
+  V - E + F = 2.
+\end{equation}
+
+\begin{align*}
+  a + b &= c, \\
+  d + e &= f.
+\end{align*}
+
+\begin{theorem}
+Every finite planar graph satisfies Euler's formula, and this theorem statement wraps onto a trailing line right before the closing environment delimiter so its tail stays covered.
+\end{theorem}
+
+\begin{parag}{Definition: Reduction}
+  Let $A, B \subseteq \Sigma^*$ be languages and suppose $f$ is polynomial-time computable.
+
+  \begin{subparag}{Intuition}
+    Reductions compare hardness across problems.
+  \end{subparag}
+\end{parag}
+
+\par\medskip\noindent\textbf{Definition 1 (Secrecy).}
+The following conditions hold:
+\begin{itemize}
+  \item $X$ and $Y$ are independent.
+  \item $H(X \mid Y) = H(X)$.
+\end{itemize}
+
+\subsection{Diagrams, tables, captions, and listings}
+
+Define the partial assignment $\rho \in \{0, 1, *\}^n$ by fixing $\rho_\ell = x_\ell$ on the selected coordinates and setting $\rho_\ell = *$ everywhere else so that this line wraps before the diagram:
+\begin{center}
+\begin{tikzpicture}
+  \draw (0,0) rectangle (2,1);
+  \node at (1,0.5) {Box};
+\end{tikzpicture}
+\end{center}
+
+\begin{center}
+\resizebox{0.35\textwidth}{!}{%
+\begin{tikzpicture}
+  \draw (0,0) -- (3,0) -- (1.5,1.5) -- cycle;
+  \node at (1.5,0.5) {Scaled};
+\end{tikzpicture}%
+}
+\end{center}
+
+\begin{figure}[ht]
+\centering
+\begin{tabular}{cc}
+  Input & Output \\
+  $0$ & $1$ \\
+  $1$ & $0$
+\end{tabular}
+\caption{A small truth table caption.}
+\end{figure}
+
+\begin{verbatim}
+Path(u, v, k):
+    return true
+\end{verbatim}
+
+\end{document}

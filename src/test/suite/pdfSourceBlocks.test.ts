@@ -494,4 +494,114 @@ suite('PDF source block regions', () => {
       ],
     ]);
   });
+
+  test('keeps wrapped tail lines credited to structural boundaries or deferred list breaks', () => {
+    const source = [
+      'The following statements are equivalent:',
+      '\\begin{itemize}',
+      '  \\item $M_i(\\langle M_i \\rangle) = 1$.',
+      '  \\item Second item wraps onto a tail line.',
+      '\\end{itemize}',
+    ].join('\n');
+    const records = [
+      '{1',
+      box('[', 5, [0, 0, 595, 842, 0]),
+      box('[', 5, [72, 72, 450, 700, 0]),
+      // First visual line of paragraph (line 1).
+      box('(', 3, [72, 100, 450, 8, 2]),
+      point('x', 1, 80, 100),
+      point('x', 1, 180, 100),
+      ')',
+      // Wrapped tail line of paragraph: TeX defers breaking until `\item` on line 3.
+      box('(', 3, [72, 114, 450, 8, 2]),
+      point('x', 1, 80, 114),
+      point('x', 3, 140, 114),
+      ')',
+      // Math-only item on line 3.
+      box('(', 4, [90, 132, 432, 8, 2]),
+      point('x', 3, 96, 132),
+      point('x', 3, 150, 132),
+      ')',
+      // Item on line 4 followed immediately by `\end{itemize}` on line 5.
+      box('(', 5, [90, 150, 432, 8, 2]),
+      point('x', 4, 96, 150),
+      point('x', 4, 200, 150),
+      ')',
+      // Wrapped tail line of item 4 attributed purely to `\end{itemize}` (line 5).
+      box('(', 5, [90, 164, 432, 8, 2]),
+      point('x', 5, 96, 164),
+      ')',
+      ']',
+      ']',
+      '}1',
+    ];
+    assert.deepStrictEqual(locate(source, records), [
+      [
+        'paragraph',
+        'main.tex',
+        [{ page: 1, left: 70, top: 90, right: 524, bottom: 118 }],
+      ],
+      [
+        'item',
+        'main.tex',
+        [{ page: 1, left: 88, top: 122, right: 524, bottom: 136 }],
+      ],
+      [
+        'item',
+        'main.tex',
+        [{ page: 1, left: 88, top: 140, right: 524, bottom: 168 }],
+      ],
+    ]);
+  });
+
+  test('does not let a table or diagram swallow its sibling caption inside a figure vbox', () => {
+    const source = [
+      '\\begin{figure}',
+      '\\begin{tabular}{cc}',
+      '  a & b \\\\',
+      '  c & d',
+      '\\end{tabular}',
+      '\\caption{Short caption.}',
+      '\\end{figure}',
+    ].join('\n');
+    const records = [
+      '{1',
+      box('[', 7, [0, 0, 595, 842, 0]),
+      box('[', 7, [72, 72, 450, 700, 0]),
+      // Enclosing figure vbox containing both the tabular (more glyphs) and caption.
+      box('[', 7, [72, 120, 450, 60, 0]),
+      box('[', 5, [200, 120, 100, 30, 0]),
+      box('(', 3, [200, 130, 100, 8, 2]),
+      point('x', 3, 210, 130),
+      point('x', 3, 240, 130),
+      point('x', 3, 270, 130),
+      ')',
+      box('(', 4, [200, 144, 100, 8, 2]),
+      point('x', 4, 210, 144),
+      point('x', 4, 240, 144),
+      point('x', 4, 270, 144),
+      ')',
+      ']',
+      box('(', 6, [180, 172, 140, 8, 2]),
+      point('x', 6, 200, 172),
+      point('x', 6, 260, 172),
+      ')',
+      ']',
+      ']',
+      ']',
+      '}1',
+    ];
+    assert.deepStrictEqual(locate(source, records), [
+      [
+        'tabular',
+        'main.tex',
+        [{ page: 1, left: 198, top: 118, right: 302, bottom: 152 }],
+      ],
+      [
+        'caption',
+        'main.tex',
+        [{ page: 1, left: 178, top: 162, right: 322, bottom: 176 }],
+      ],
+    ]);
+  });
 });

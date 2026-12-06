@@ -17,6 +17,38 @@ as fixtures, including the complete matroid passages and compiled PDF glyph data
 Tests check that negations and distinct literal characters cannot be erased to
 produce a false exact match.
 
+## Cross-engine block-outline coverage and real-PDF block audit
+
+```sh
+npm run test:blocks
+```
+
+This compiles `src/test/fixtures/block-coverage.tex` with every installed TeX
+engine (`pdflatex`, `xelatex`, and `lualatex`), extracts every visible text
+line using the shipped PDF.js library, runs the production
+`locatePdfSourceBlocks` resolver, and asserts:
+
+- 100% coverage of visible body lines (catching missed math-only list items,
+  inline-math paragraphs, and dropped wrapped tail lines before environment
+  boundaries);
+- zero degenerate or out-of-page rectangles, zero footnote-stretched paragraphs,
+  and zero non-nested sibling block overlaps (such as a table or diagram
+  swallowing its sibling `\caption`);
+- presence of every expected block kind and absence of standalone `\qed`;
+- identical block inventories across `pdflatex`, `xelatex`, and `lualatex`.
+
+To audit any real compiled LaTeX PDF (with its `.synctex.gz` sidecar) for
+uncovered lines, geometry anomalies, or sibling overlaps without inspecting
+Shift outlines manually:
+
+```sh
+npm run audit:blocks -- --pdf /path/to/main.pdf --root /path/to/project
+```
+
+Pass `--strict` (or `--max-uncovered N`) to fail with a non-zero exit code when
+uncovered body lines or geometry anomalies exceed the threshold, or
+`--config corpus.json` to audit an entire corpus.
+
 ## Actual viewer and clipboard flow
 
 ```sh

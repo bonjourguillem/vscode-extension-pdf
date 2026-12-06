@@ -384,6 +384,41 @@ Inline \resizebox{1cm}{!}{word} stays in a paragraph.`;
       ],
     );
   });
+
+  test('keeps math-only and single-token list items and inline-math paragraphs', () => {
+    const source = String.raw`We notice the following propositions are equivalent:
+\begin{itemize}
+  \item $M_i\left(\left\langle M_i \right\rangle\right) = 1$.
+  \item $\alpha = \beta$.
+  \item \(\emptyset\).
+  \item 42.
+  \item Since $M_i$ decides $L$, $\langle M_i \rangle \in L$.
+\end{itemize}
+
+$P + \mathcal{O} = P$.
+
+\qed`;
+    assert.deepStrictEqual(summary(source, true), [
+      ['paragraph', 1, 1],
+      ['item', 3, 3],
+      ['item', 4, 4],
+      ['item', 5, 5],
+      ['item', 6, 6],
+      ['item', 7, 7],
+      ['paragraph', 10, 10],
+    ]);
+  });
+
+  test('ignores escaped dollars, empty inline math, and standalone qed', () => {
+    const source = String.raw`\$
+$  $
+\(\)
+\qed
+\begin{itemize}
+  \item
+\end{itemize}`;
+    assert.deepStrictEqual(findSourceBlocks(source), []);
+  });
 });
 
 suite('Source block excerpts', () => {

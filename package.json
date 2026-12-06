@@ -2,7 +2,7 @@
   "name": "pdf-local",
   "displayName": "PDF Viewer for LaTeX",
   "description": "PDF viewer that maps selections in a LaTeX PDF back to the source with SyncTeX: copy or open the exact LaTeX with its file:line, copy whole blocks, and rebuild or refresh in place.",
-  "version": "1.6.18",
+  "version": "1.6.19",
   "publisher": "guillemmassague",
   "engines": {
     "vscode": "^1.134.0"
@@ -158,6 +158,8 @@
     "format:check": "prettier --check \"src/**/*.ts\" \"eslint.config.mjs\" \"package.json\" \"tsconfig.json\" \".prettierrc.json\" \"README.md\" \"CHANGELOG.md\" \"docs/**/*.md\"",
     "package": "npm run check && vsce package",
     "test:unit": "npm run compile && mocha --ui tdd \"out/src/test/suite/*.test.js\"",
+    "test:blocks": "npm run compile && node scripts/test-blocks.cjs",
+    "audit:blocks": "npm run compile && node scripts/audit-pdf-blocks.cjs",
     "test:tracking": "npm run compile && node scripts/test-source-tracking.cjs",
     "test:webview": "npm run compile && node scripts/test-webview.cjs",
     "test:corpus": "npm run compile && node scripts/audit-pdf-corpus.cjs",

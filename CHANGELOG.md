@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.6.19 (2026/12/06)
+
+- Fix Shift block outlines skipping math-only or single-token list items (such
+  as `\item $M_i\left(\left\langle M_i \right\rangle\right) = 1$.`,
+  `\item $\alpha = \beta$.`, `\item \(\emptyset\).`, or `\item 42.`) and
+  standalone inline-math paragraphs when no two consecutive ASCII letters
+  remain after stripping control sequences.
+- Keep wrapped tail lines of paragraphs and list items inside their block
+  outlines when TeX attributes the tail to a following structural boundary
+  (such as `\end{itemize}`, `\end{parag}`, or `\begin{center}`) or defers
+  breaking until the first `\item` after `\begin{itemize}`/`\begin{enumerate}`.
+- Prevent vertical container boxes (such as a `figure` holding a `tabular` or
+  `tikzpicture` and its `\caption`) from being attributed to one child block
+  when the container also holds a sibling block.
+- Add an automated cross-engine block-coverage test suite (`npm run test:blocks`
+  compiling `src/test/fixtures/block-coverage.tex` with `pdfLaTeX`, `XeLaTeX`,
+  and `LuaLaTeX`) and a real-PDF block audit CLI (`npm run audit:blocks`).
+
 ## 1.6.18 (2026/12/04)
 
 - Enable Shift block-copy outlines for `pdfLaTeX` and `XeLaTeX` builds (in

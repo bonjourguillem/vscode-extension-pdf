@@ -62,8 +62,25 @@ interface InputBlocks {
   index: number;
   byLine: Map<number, LocatedBlock[]>;
   blankLines: Set<number>;
+  /** Lines that end a paragraph without typesetting glyphs of their own
+   * (blank lines, comments, `\label`, layout/list openers, and `\end{...}`
+   * other than `\end{proof}`). SyncTeX credits wrapped tail lines to these
+   * boundary lines.
+   */
+  glyphlessLines: Set<number>;
+  /** List-environment openers (`\begin{itemize}`, `\begin{enumerate}`, etc.):
+   * LaTeX defers breaking the preceding paragraph until the following `\item`,
+   * so the last horizontal line of that paragraph may carry glyphs credited to
+   * the line after the opener.
+   */
+  listOpenLines: Set<number>;
   envOpenLines: Set<number>;
 }
+
+const listOpenLine =
+  /^\s*\\begin\s*\{(?:itemize|enumerate|description|trivlist|list)\*?\}(?:\s*\[[^\]\n]*\])?\s*(?:%.*)?$/u;
+const glyphlessBoundaryLine =
+  /^\s*(?:$|%|\\label\s*\{[^{}]*\}\s*(?:%.*)?$|\\end\s*\{(?!proof\})[A-Za-z@]+\*?\}\s*(?:%.*)?$|\\begin\s*\{(?:itemize|enumerate|description|center|flushleft|flushright|quote|quotation|trivlist|list)\*?\}(?:\s*\[[^\]\n]*\])?\s*(?:%.*)?$)/u;
 
 interface PointRecord {
   blocks: LocatedBlock[];
@@ -357,12 +374,16 @@ export function locatePdfSourceBlocks(
         try {
           const source = fs.readFileSync(filePath, 'utf8');
           const blankLines = new Set<number>();
+          const glyphlessLines = new Set<number>();
+          const listOpenLines = new Set<number>();
           const envOpenLines = new Set<number>();
           const sourceLines = source.split(/\r?\n/u);
           for (let line = 1; line <= sourceLines.length; line += 1) {
             const text = sourceLines[line - 1];
             if (/^\s*$/u.test(text)) blankLines.add(line);
             else if (/^\s*\\begin\s*\{/u.test(text)) envOpenLines.add(line);
+            if (glyphlessBoundaryLine.test(text)) glyphlessLines.add(line);
+            if (listOpenLine.test(text)) listOpenLines.add(line);
           }
           const displayPath = displayPathFor(filePath, realRoots);
           const byLine = new Map<number, LocatedBlock[]>();
@@ -380,7 +401,14 @@ export function locatePdfSourceBlocks(
               byLine.set(line, list);
             }
           }
-          result = { index, byLine, blankLines, envOpenLines };
+          result = {
+            index,
+            byLine,
+            blankLines,
+            glyphlessLines,
+            listOpenLines,
+            envOpenLines,
+          };
           sources.set(filePath, result);
           sourceList.push(result);
         } catch {
@@ -449,7 +477,17 @@ export function locatePdfSourceBlocks(
         const base = entry.sourceIndex * LINE_KEY;
         const sourceInfo = sourceList[entry.sourceIndex];
         const blankLines = sourceInfo?.blankLines;
+        const glyphlessLines = sourceInfo?.glyphlessLines;
+        const listOpenLines = sourceInfo?.listOpenLines;
         const envOpenLines = sourceInfo?.envOpenLines;
+        const isProse =
+          entry.block.kind === 'paragraph' || entry.block.kind === 'statement';
+        // Only horizontal line boxes can carry break-trigger glyphs from the
+        // first `\item` after a list opener (vertical boxes wrap whole blocks).
+        const deferredBreakLine =
+          isProse && !container.vertical && listOpenLines?.has(endLine + 1)
+            ? endLine + 2
+            : undefined;
         const continues = [...activeGlyphs.keys()].some((key) => {
           const line = key - base;
           return (
@@ -460,19 +498,65 @@ export function locatePdfSourceBlocks(
         });
         let inside = 0;
         let outside = 0;
+        let hasSiblingBlock = false;
         for (const [key, count] of activeGlyphs) {
           const line = key - base;
-          if (line < 0 || line >= LINE_KEY) outside += count;
-          else if (line === endLine + 1) {
-            // A blank line ends the paragraph before it without setting glyphs
-            // of its own; SyncTeX credits wrapped tail lines to that blank line.
-            if (blankLines?.has(line)) inside += count;
+          if (line < 0 || line >= LINE_KEY) {
+            outside += count;
+            if (container.vertical) {
+              const otherIndex = Math.floor(key / LINE_KEY);
+              const otherLine = key % LINE_KEY;
+              if (
+                (sourceList[otherIndex]?.byLine.get(otherLine)?.length ?? 0) > 0
+              ) {
+                hasSiblingBlock = true;
+              }
+            }
+          } else if (line === endLine + 1) {
+            // Blank lines and structural boundaries after a paragraph set no
+            // prose glyphs of their own; SyncTeX credits wrapped tail lines to
+            // them. On a horizontal line box, TeX may also credit a few
+            // break-trigger glyphs to the next content line; in a vertical box
+            // (such as a `figure` holding a table/diagram and its `\caption`),
+            // a non-empty `endLine + 1` is a separate sibling block.
+            if (isProse ? glyphlessLines?.has(line) : blankLines?.has(line)) {
+              inside += count;
+            } else if (container.vertical) {
+              outside += count;
+              if (
+                sourceInfo?.byLine
+                  .get(line)
+                  ?.some(
+                    (other) =>
+                      other.block.startOffset >= entry.block.endOffset ||
+                      other.block.endOffset <= entry.block.startOffset,
+                  )
+              ) {
+                hasSiblingBlock = true;
+              }
+            }
+          } else if (line === deferredBreakLine) {
+            continue;
           } else if (continues && line === startLine) {
             continue;
           } else if (startLine <= line && line <= endLine) inside += count;
-          else outside += count;
+          else {
+            outside += count;
+            if (
+              container.vertical &&
+              sourceInfo?.byLine
+                .get(line)
+                ?.some(
+                  (other) =>
+                    other.block.startOffset >= entry.block.endOffset ||
+                    other.block.endOffset <= entry.block.startOffset,
+                )
+            ) {
+              hasSiblingBlock = true;
+            }
+          }
         }
-        known = inside > outside;
+        known = !hasSiblingBlock && inside > outside;
         memo.set(entry, known);
       }
       return known;
@@ -520,11 +604,16 @@ export function locatePdfSourceBlocks(
           boxes.push({ sourceIndex: index, line, extent });
           pageLineBoxes.set(page, boxes);
         }
-        // The median glyph may sit on the neutral line after the block.
-        const byLine = sourceList[index]?.byLine;
+        // The median glyph may sit on the neutral line after the block, or on
+        // the first `\item` after a list opener on a horizontal line.
+        const sourceInfo = sourceList[index];
+        const byLine = sourceInfo?.byLine;
         const candidates = new Set([
           ...(byLine?.get(line) ?? []),
           ...(byLine?.get(line - 1) ?? []),
+          ...(!container.vertical && sourceInfo?.listOpenLines.has(line - 1)
+            ? (byLine?.get(line - 2) ?? [])
+            : []),
         ]);
         for (const entry of candidates) {
           if (belongs(entry)) add(entry, extent, true);
