@@ -604,4 +604,87 @@ suite('PDF source block regions', () => {
       ],
     ]);
   });
+
+  test('maps multi-line custom macros from local style files to their full source span', () => {
+    const stylePath = path.join(root, 'cvstyle.sty');
+    const sourcePath = path.join(root, 'main.tex');
+    fs.writeFileSync(
+      stylePath,
+      [
+        '\\newcommand{\\cventry}[2]{\\par\\textbf{#1}\\par #2\\par}',
+        '\\newcommand{\\link}[1]{\\href{#1}{\\underline{link}}}',
+        '\\newcommand{\\toconly}[1]{\\addcontentsline{toc}{section}{#1}}',
+      ].join('\n'),
+    );
+    fs.writeFileSync(
+      sourcePath,
+      [
+        '\\documentclass{article}',
+        '\\usepackage{cvstyle}',
+        '\\begin{document}',
+        '\\toconly{Hidden}',
+        '\\cventry{Co-Founder, in charge of IT and web}',
+        '  {Backyard Ultra Lausanne',
+        '   \\href{https://example.com}{example.com}}',
+        '\\begin{itemize}',
+        '  \\item Built the live platform.',
+        '        \\link{https://example.com}',
+        '\\end{itemize}',
+        '\\end{document}',
+      ].join('\n'),
+    );
+    fs.writeFileSync(path.join(root, 'main.pdf'), '%PDF-1.4\n');
+    // TeX expands `\cventry` only after reading line 7, so SyncTeX attributes
+    // both visual lines of the entry to line 7.
+    const records = [
+      '{1',
+      box('[', 12, [0, 0, 595, 842, 0]),
+      box('[', 12, [72, 72, 450, 700, 0]),
+      box('(', 7, [72, 100, 450, 8, 2]),
+      point('x', 7, 80, 100),
+      point('x', 7, 200, 100),
+      ')',
+      box('(', 7, [72, 114, 450, 8, 2]),
+      point('x', 7, 80, 114),
+      point('x', 7, 240, 114),
+      ')',
+      box('(', 10, [90, 134, 432, 8, 2]),
+      point('x', 9, 96, 134),
+      point('x', 10, 220, 134),
+      ')',
+      ']',
+      ']',
+      '}1',
+    ];
+    fs.writeFileSync(
+      path.join(root, 'main.synctex'),
+      ['SyncTeX Version:1', `Input:1:${sourcePath}`, ...records, ''].join('\n'),
+    );
+    const located = locatePdfSourceBlocks(path.join(root, 'main.pdf'), [root]);
+    assert.deepStrictEqual(
+      located.map((block) => [
+        block.kind,
+        block.name,
+        block.startLine,
+        block.endLine,
+        block.rects,
+      ]),
+      [
+        [
+          'macro',
+          'cventry',
+          5,
+          7,
+          [{ page: 1, left: 70, top: 90, right: 524, bottom: 118 }],
+        ],
+        [
+          'paragraph',
+          'item',
+          9,
+          10,
+          [{ page: 1, left: 88, top: 124, right: 524, bottom: 138 }],
+        ],
+      ],
+    );
+  });
 });

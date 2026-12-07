@@ -7,7 +7,9 @@ import { PdfFileChangeCoordinator } from './pdfFileChangeCoordinator';
 import { PdfFreshnessTracker } from './pdfFreshness';
 import { isPdfFileReady } from './pdfFileReady';
 import { locatePdfSourceBlocks, PdfSourceBlock } from './pdfSourceBlocks';
+import { loadProjectMacroPreamble } from './projectMacroPreamble';
 import {
+  DEFAULT_BLOCK_MACROS,
   findSourceBlocks,
   SourceBlock,
   sourceBlockExcerpt,
@@ -589,9 +591,19 @@ export class PdfPreview extends Disposable {
         fs.promises.stat(this.resource.fsPath),
       ]);
       const source = await fs.promises.readFile(first.filePath, 'utf8');
+      const allowedRoots = (vscode.workspace.workspaceFolders || []).map(
+        (folder) => folder.uri.fsPath,
+      );
+      const macroPreamble = loadProjectMacroPreamble(
+        first.filePath,
+        this.resource.fsPath,
+        allowedRoots,
+      );
       // The PDF shows the source as it was compiled. A newer saved source
       // may have moved or changed the blocks.
-      const current = findSourceBlocks(source);
+      const current = findSourceBlocks(source, DEFAULT_BLOCK_MACROS, {
+        macroPreamble,
+      });
       const present = (block: PdfSourceBlock): boolean =>
         current.some(
           (candidate) =>

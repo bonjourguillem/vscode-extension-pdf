@@ -29,8 +29,8 @@ line using the shipped PDF.js library, runs the production
 `locatePdfSourceBlocks` resolver, and asserts:
 
 - 100% coverage of visible body lines (catching missed math-only list items,
-  inline-math paragraphs, and dropped wrapped tail lines before environment
-  boundaries);
+  inline-math paragraphs, dropped wrapped tail lines before environment
+  boundaries, and custom single- or multi-line block and inline macros);
 - zero degenerate or out-of-page rectangles, zero footnote-stretched paragraphs,
   and zero non-nested sibling block overlaps (such as a table or diagram
   swallowing its sibling `\caption`);

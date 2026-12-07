@@ -113,6 +113,9 @@ async function run() {
     { label: 'tabular table', needle: 'Input & Output', kind: 'table', name: 'tabular' },
     { label: 'figure caption', needle: '\\caption{A small truth table caption.}', kind: 'paragraph', name: 'caption' },
     { label: 'verbatim listing', needle: 'Path(u, v, k):', kind: 'listing', name: 'verbatim' },
+    { label: 'custom single-line block macro', needle: '\\cvheading{Selected Experience}', kind: 'macro', name: 'cvheading' },
+    { label: 'custom multi-line block macro', needle: '\\cventry{Co-Founder, in charge of IT and web}', kind: 'macro', name: 'cventry' },
+    { label: 'item ending with custom inline macro line', needle: '\\extlink{live-race}', kind: 'paragraph', name: 'item' },
   ];
   const qedLine = lineOf(source, '\\qed');
   const footnoteLine = lineOf(source, 'Consider a paragraph with a footnote');

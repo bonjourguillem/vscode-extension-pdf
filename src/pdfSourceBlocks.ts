@@ -1,7 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { loadProjectMacroPreamble } from './projectMacroPreamble';
 import { resolveSynctexSourcePath } from './sourcePathResolver';
-import { findSourceBlocks, SourceBlock } from './sourceStructure';
+import {
+  DEFAULT_BLOCK_MACROS,
+  findSourceBlocks,
+  SourceBlock,
+} from './sourceStructure';
 import { displayPathFor } from './synctex';
 import { readSynctex, SYNCTEX_UNIT, synctexPathForPdf } from './synctexIndex';
 
@@ -386,9 +391,16 @@ export function locatePdfSourceBlocks(
             if (listOpenLine.test(text)) listOpenLines.add(line);
           }
           const displayPath = displayPathFor(filePath, realRoots);
+          const macroPreamble = loadProjectMacroPreamble(
+            filePath,
+            pdfPath,
+            realRoots,
+          );
           const byLine = new Map<number, LocatedBlock[]>();
           const index = sourceList.length;
-          for (const block of findSourceBlocks(source)) {
+          for (const block of findSourceBlocks(source, DEFAULT_BLOCK_MACROS, {
+            macroPreamble,
+          })) {
             const entry: LocatedBlock = {
               block: { ...block, filePath, displayPath, rects: [] },
               sourceIndex: index,

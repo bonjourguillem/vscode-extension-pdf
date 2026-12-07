@@ -78,7 +78,9 @@ Whenever the agent finishes compiling:
   `\scalebox`, and `\adjustbox` wrappers), tables, listings, theorem-like
   environments (`theorem`, `definition`, `lemma`, `exercise`, `parag`,
   `subparag`, etc.), headed statements such as `\textbf{Theorem 1.6.}`,
-  headings, paragraphs, list items, and captions.
+  custom block macros (defined via `\newcommand` / `\NewDocumentCommand` or
+  external classes such as `\cventry`), headings, paragraphs, list items, and
+  captions.
 - **Shift+click** copies a block's complete original LaTeX with its
   `path:start-end` reference—no text selection required.
 - **Blocks nest:** Shift+click highlights the **innermost** block under the

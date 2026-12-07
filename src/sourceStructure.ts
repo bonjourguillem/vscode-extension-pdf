@@ -212,6 +212,161 @@ export const DEFAULT_BLOCK_MACROS: Readonly<Record<string, number>> = {
   noteidea: 2,
 };
 
+export interface SourceBlockOptions {
+  /** Additional preamble text (for example from project-local `.sty` or root
+   * `.tex` files) scanned alongside `source`'s own preamble for custom block
+   * and inline macros.
+   */
+  macroPreamble?: string;
+}
+
+/** Standard inline formatting, reference, and math commands that stay inside
+ * prose paragraphs rather than acting as standalone block macros or separators.
+ */
+const inlineFormattingCommands = new Set([
+  'text',
+  'textbf',
+  'textit',
+  'texttt',
+  'textrm',
+  'textsf',
+  'textsc',
+  'textmd',
+  'textup',
+  'textsl',
+  'textnormal',
+  'textcolor',
+  'emph',
+  'underline',
+  'href',
+  'url',
+  'mbox',
+  'fbox',
+  'colorbox',
+  'cite',
+  'citet',
+  'citep',
+  'autocite',
+  'ref',
+  'eqref',
+  'pageref',
+  'cref',
+  'Cref',
+  'autoref',
+  'nameref',
+  'footnote',
+  'footnotetext',
+  'ensuremath',
+  'operatorname',
+  'mathcal',
+  'mathbb',
+  'mathbf',
+  'mathrm',
+  'mathsf',
+  'mathit',
+  'mathtt',
+  'mathfrak',
+  'boldsymbol',
+  'bm',
+  'tilde',
+  'hat',
+  'bar',
+  'vec',
+  'overline',
+  'overbrace',
+  'underbrace',
+  'sqrt',
+  'frac',
+  'dfrac',
+  'tfrac',
+]);
+
+/** Non-rendering setup, counter, and metadata commands that separate
+ * paragraphs without ever becoming copyable blocks themselves.
+ */
+const nonRenderingCommands = new Set([
+  'addcontentsline',
+  'addtocontents',
+  'addtocounter',
+  'addtolength',
+  'bibliography',
+  'bibliographystyle',
+  'color',
+  'definecolor',
+  'documentclass',
+  'fontsize',
+  'glossary',
+  'hspace',
+  'hypersetup',
+  'include',
+  'index',
+  'input',
+  'label',
+  'markboth',
+  'markright',
+  'newcommand',
+  'newenvironment',
+  'newtheorem',
+  'numberwithin',
+  'pagenumbering',
+  'pagestyle',
+  'pdfbookmark',
+  'phantomsection',
+  'providecommand',
+  'refstepcounter',
+  'renewcommand',
+  'renewenvironment',
+  'RequirePackage',
+  'setcounter',
+  'setlength',
+  'setlist',
+  'stepcounter',
+  'thispagestyle',
+  'usepackage',
+]);
+
+/** Math-internal environments that may appear inside inline macros without
+ * making the macro a block-level layout element.
+ */
+const inlineMathEnvironments = new Set([
+  'matrix',
+  'pmatrix',
+  'bmatrix',
+  'Bmatrix',
+  'vmatrix',
+  'Vmatrix',
+  'smallmatrix',
+  'cases',
+  'dcases',
+  'rcases',
+  'array',
+  'aligned',
+  'gathered',
+  'split',
+  'subarray',
+  'math',
+]);
+
+/** Layout, heading, and paragraph commands indicating a custom macro sets its
+ * own visual block.
+ */
+const blockMacroBodyCommand =
+  /\\(?:par|vspace|vskip|addvspace|bigskip|medskip|smallskip|hrule|parbox|noindent|item|centerline|part|chapter|section|subsection|subsubsection|paragraph|subparagraph|notehead|proofstep|lecture|caption|captionof)\b/u;
+
+/** Pure metadata/setup commands inside a macro body. */
+const metadataBodyCommand =
+  /\\(?:addcontentsline|addtocontents|setcounter|stepcounter|refstepcounter|addtocounter|gdef|xdef|def|edef|let|label|index|glossary|markboth|markright|pagestyle|thispagestyle|pagenumbering|hypersetup|pdfbookmark|phantomsection|definecolor|setlength|addtolength|write|immediate|typeout|message)\b/u;
+
+/** Output/formatting commands indicating a non-block macro still typesets
+ * inline content.
+ */
+const visibleInlineBodyCommand =
+  /\\(?:href|url|text[a-z]*|emph|underline|math[a-z]*|mbox|fbox|colorbox|color|cite[a-z]*|ref|eqref|footnote|operatorname|ensuremath|bm|boldsymbol)\b/u;
+
+/** What may precede a standalone discovered block macro on its opening line. */
+const standaloneMacroLead =
+  /^[ \t]*(?:\\(?:noindent|par|smallskip|medskip|bigskip)(?![A-Za-z@])[ \t]*)*$/u;
+
 /** Displayed headings and their number of mandatory brace arguments (tried in
  * order when a command has variants such as 4- or 3-argument `\lecture`). A
  * starred form and optional arguments are allowed. Run-in headings such as
@@ -315,6 +470,50 @@ function groupEnd(
   return undefined;
 }
 
+function skipSpaceAndComments(source: string, offset: number): number {
+  let index = offset;
+  while (index < source.length) {
+    const ch = source[index];
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+      index += 1;
+    } else if (ch === '%') {
+      const end = source.indexOf('\n', index);
+      if (end < 0) return source.length;
+      index = end + 1;
+    } else {
+      break;
+    }
+  }
+  return index;
+}
+
+/** Skip whitespace and `%` comments between consecutive arguments of an
+ * unrecognized command, stopping if a blank line separates them.
+ */
+function skipArgGap(source: string, offset: number): number {
+  let index = offset;
+  let newlines = 0;
+  while (index < source.length) {
+    const ch = source[index];
+    if (ch === ' ' || ch === '\t' || ch === '\r') {
+      index += 1;
+    } else if (ch === '\n') {
+      newlines += 1;
+      if (newlines > 1) return -1;
+      index += 1;
+    } else if (ch === '%') {
+      const end = source.indexOf('\n', index);
+      if (end < 0) return source.length;
+      newlines += 1;
+      if (newlines > 1) return -1;
+      index = end + 1;
+    } else {
+      break;
+    }
+  }
+  return index;
+}
+
 function macroEnd(
   source: string,
   offset: number,
@@ -322,12 +521,11 @@ function macroEnd(
 ): number | undefined {
   let index = offset;
   for (let argument = 0; argument < argumentCount; argument += 1) {
-    while (/[ \t\r\n]/u.test(source[index] ?? '')) index += 1;
+    index = skipSpaceAndComments(source, index);
     while (source[index] === '[') {
       const end = groupEnd(source, index, '[', ']');
       if (end === undefined) return undefined;
-      index = end;
-      while (/[ \t\r\n]/u.test(source[index] ?? '')) index += 1;
+      index = skipSpaceAndComments(source, end);
     }
     if (source[index] !== '{') return undefined;
     const end = groupEnd(source, index, '{', '}');
@@ -335,6 +533,242 @@ function macroEnd(
     index = end;
   }
   return index;
+}
+
+function countXparseMandatoryArgs(spec: string): number {
+  let count = 0;
+  let index = 0;
+  while (index < spec.length) {
+    const ch = spec[index];
+    if (/\s|[+!]/u.test(ch)) {
+      index += 1;
+      continue;
+    }
+    if (ch === '>') {
+      index += 1;
+      if (spec[index] === '{') {
+        const end = groupEnd(spec, index, '{', '}');
+        if (end === undefined) break;
+        index = end;
+      }
+      continue;
+    }
+    if (ch === 'm') {
+      count += 1;
+      index += 1;
+      continue;
+    }
+    if (ch === 'o' || ch === 's' || ch === 'g' || ch === 'v') {
+      index += 1;
+      continue;
+    }
+    if (ch === 't') {
+      index += 2;
+      continue;
+    }
+    if (ch === 'O' || ch === 'G' || ch === 'e') {
+      index += 1;
+      if (spec[index] === '{') {
+        const end = groupEnd(spec, index, '{', '}');
+        if (end === undefined) break;
+        index = end;
+      }
+      continue;
+    }
+    if (ch === 'd' || ch === 'r') {
+      index += 3;
+      continue;
+    }
+    if (ch === 'D' || ch === 'R') {
+      index += 3;
+      if (spec[index] === '{') {
+        const end = groupEnd(spec, index, '{', '}');
+        if (end === undefined) break;
+        index = end;
+      }
+      continue;
+    }
+    if (ch === 'E') {
+      index += 1;
+      for (let group = 0; group < 2; group += 1) {
+        if (spec[index] === '{') {
+          const end = groupEnd(spec, index, '{', '}');
+          if (end === undefined) return count;
+          index = end;
+        }
+      }
+      continue;
+    }
+    index += 1;
+  }
+  return count;
+}
+
+interface DiscoveredPreambleMacros {
+  /** Custom macros whose bodies set their own block (name -> mandatory arg count). */
+  blockMacros: Record<string, number>;
+  /** Custom macros whose bodies set inline content (exempt from `commandOnly`). */
+  inlineMacros: Set<string>;
+}
+
+/** Parse `\newcommand`/`\renewcommand`/`\providecommand` and `xparse`
+ * `\NewDocumentCommand` definitions in preamble text, classifying macros with
+ * at least one mandatory argument as block-level, inline, or metadata-only.
+ */
+function discoverPreambleMacros(
+  preambleText: string,
+  explicitMacros: Readonly<Record<string, number>>,
+): DiscoveredPreambleMacros {
+  const blockMacros: Record<string, number> = {};
+  const inlineMacros = new Set<string>();
+  if (!preambleText) return { blockMacros, inlineMacros };
+
+  // Remove `%` comments while keeping newlines so blank lines in bodies remain.
+  const uncommented = preambleText.replace(
+    /(^|[^\\])((?:\\\\)*)%[^\n]*/gmu,
+    '$1$2',
+  );
+  const raw = new Map<string, { mandatoryCount: number; body: string }>();
+
+  const readDeclaredName = (
+    text: string,
+    offset: number,
+  ): { name: string; end: number } | undefined => {
+    let index = skipSpaceAndComments(text, offset);
+    let braced = false;
+    if (text[index] === '{') {
+      braced = true;
+      index = skipSpaceAndComments(text, index + 1);
+    }
+    const match = /^\\([A-Za-z@]+)/u.exec(text.slice(index));
+    if (!match) return undefined;
+    index += match[0].length;
+    if (braced) {
+      index = skipSpaceAndComments(text, index);
+      if (text[index] !== '}') return undefined;
+      index += 1;
+    }
+    return { name: match[1], end: index };
+  };
+
+  const classicDecl = /\\(?:newcommand|renewcommand|providecommand)\*?/gu;
+  while (classicDecl.exec(uncommented)) {
+    const nameToken = readDeclaredName(uncommented, classicDecl.lastIndex);
+    if (!nameToken) continue;
+    let index = skipSpaceAndComments(uncommented, nameToken.end);
+    let argCount = 0;
+    let hasDefault = false;
+    if (uncommented[index] === '[') {
+      const countEnd = groupEnd(uncommented, index, '[', ']');
+      if (countEnd === undefined) continue;
+      const countText = uncommented.slice(index + 1, countEnd - 1).trim();
+      if (/^[0-9]$/u.test(countText)) {
+        argCount = Number(countText);
+        index = skipSpaceAndComments(uncommented, countEnd);
+        if (uncommented[index] === '[') {
+          const defaultEnd = groupEnd(uncommented, index, '[', ']');
+          if (defaultEnd === undefined) continue;
+          hasDefault = true;
+          index = skipSpaceAndComments(uncommented, defaultEnd);
+        }
+      }
+    }
+    if (uncommented[index] !== '{') continue;
+    const bodyEnd = groupEnd(uncommented, index, '{', '}');
+    if (bodyEnd === undefined) continue;
+    const mandatoryCount = hasDefault ? argCount - 1 : argCount;
+    if (mandatoryCount >= 1) {
+      raw.set(nameToken.name, {
+        mandatoryCount,
+        body: uncommented.slice(index + 1, bodyEnd - 1),
+      });
+    }
+    classicDecl.lastIndex = bodyEnd;
+  }
+
+  const xparseDecl = /\\(?:New|Renew|Provide|Declare)DocumentCommand\b/gu;
+  while (xparseDecl.exec(uncommented)) {
+    const nameToken = readDeclaredName(uncommented, xparseDecl.lastIndex);
+    if (!nameToken) continue;
+    let index = skipSpaceAndComments(uncommented, nameToken.end);
+    if (uncommented[index] !== '{') continue;
+    const specEnd = groupEnd(uncommented, index, '{', '}');
+    if (specEnd === undefined) continue;
+    const spec = uncommented.slice(index + 1, specEnd - 1);
+    index = skipSpaceAndComments(uncommented, specEnd);
+    if (uncommented[index] !== '{') continue;
+    const bodyEnd = groupEnd(uncommented, index, '{', '}');
+    if (bodyEnd === undefined) continue;
+    const mandatoryCount = countXparseMandatoryArgs(spec);
+    if (mandatoryCount >= 1) {
+      raw.set(nameToken.name, {
+        mandatoryCount,
+        body: uncommented.slice(index + 1, bodyEnd - 1),
+      });
+    }
+    xparseDecl.lastIndex = bodyEnd;
+  }
+
+  const isProtected = (name: string): boolean =>
+    Object.prototype.hasOwnProperty.call(explicitMacros, name) ||
+    Object.prototype.hasOwnProperty.call(headingCommands, name) ||
+    Object.prototype.hasOwnProperty.call(captionCommands, name) ||
+    Object.prototype.hasOwnProperty.call(boxWrapperCommands, name) ||
+    inlineFormattingCommands.has(name) ||
+    nonRenderingCommands.has(name);
+
+  const hasBlockEnvironment = (body: string): boolean => {
+    for (const env of body.matchAll(/\\begin\s*\{([A-Za-z@]+\*?)\}/gu)) {
+      const base = env[1].replace(/\*$/u, '');
+      if (!inlineMathEnvironments.has(base)) return true;
+    }
+    return false;
+  };
+
+  const isDirectlyBlockBody = (body: string): boolean =>
+    /\r?\n[ \t]*\r?\n/u.test(body) ||
+    blockMacroBodyCommand.test(body) ||
+    hasBlockEnvironment(body);
+
+  const knownBlockNames = new Set(Object.keys(explicitMacros));
+  for (const [name, info] of raw) {
+    if (isProtected(name)) continue;
+    if (isDirectlyBlockBody(info.body)) {
+      blockMacros[name] = info.mandatoryCount;
+      knownBlockNames.add(name);
+    }
+  }
+  // Propagate through thin wrappers (e.g. `\newcommand{\myentry}[2]{\cventry{#1}{#2}}`).
+  for (let pass = 0; pass < 4; pass += 1) {
+    let changed = false;
+    for (const [name, info] of raw) {
+      if (isProtected(name) || knownBlockNames.has(name)) continue;
+      for (const call of info.body.matchAll(/\\([A-Za-z@]+)/gu)) {
+        if (knownBlockNames.has(call[1])) {
+          blockMacros[name] = info.mandatoryCount;
+          knownBlockNames.add(name);
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+
+  for (const [name, info] of raw) {
+    if (isProtected(name) || knownBlockNames.has(name)) continue;
+    const trimmed = info.body.trim();
+    if (!trimmed) continue;
+    if (
+      metadataBodyCommand.test(trimmed) &&
+      !visibleInlineBodyCommand.test(trimmed)
+    ) {
+      continue;
+    }
+    inlineMacros.add(name);
+  }
+
+  return { blockMacros, inlineMacros };
 }
 
 /** Every copyable block in a LaTeX source, ordered by position: displayed
@@ -350,6 +784,7 @@ function macroEnd(
 export function findSourceBlocks(
   source: string,
   macros: Readonly<Record<string, number>> = DEFAULT_BLOCK_MACROS,
+  options?: SourceBlockOptions,
 ): SourceBlock[] {
   const lineStarts = [0];
   for (let index = 0; index < source.length; index += 1) {
@@ -366,9 +801,21 @@ export function findSourceBlocks(
     return low + 1;
   };
 
+  const documentMatch = /^[^%\n]*\\begin\s*\{document\}/mu.exec(source);
+  const ownPreamble = documentMatch
+    ? source.slice(0, documentMatch.index)
+    : source;
+  const combinedPreamble = options?.macroPreamble
+    ? `${options.macroPreamble}\n${ownPreamble}`
+    : ownPreamble;
+  const {
+    blockMacros: discoveredBlockMacros,
+    inlineMacros: discoveredInlineMacros,
+  } = discoverPreambleMacros(combinedPreamble, macros);
+
   const blocks: SourceBlock[] = [];
   const stack: OpenBlock[] = [];
-  let inBody = !/^[^%\n]*\\begin\s*\{document\}/mu.test(source);
+  let inBody = !documentMatch;
   let bodyStartLine = 0;
   const skipped: SourceLineRange[] = [];
   const findOpen = (predicate: (frame: OpenBlock) => boolean): number => {
@@ -616,7 +1063,9 @@ export function findSourceBlocks(
       canOpenBlock &&
       Object.prototype.hasOwnProperty.call(macros, value.slice(1))
     ) {
-      const end = macroEnd(source, tokens.lastIndex, macros[value.slice(1)]);
+      const offset =
+        tokens.lastIndex + (source[tokens.lastIndex] === '*' ? 1 : 0);
+      const end = macroEnd(source, offset, macros[value.slice(1)]);
       if (end !== undefined) {
         stack.push({
           name: value.slice(1),
@@ -627,11 +1076,51 @@ export function findSourceBlocks(
           end,
         });
       }
+    } else if (
+      canOpenBlock &&
+      Object.prototype.hasOwnProperty.call(
+        discoveredBlockMacros,
+        value.slice(1),
+      )
+    ) {
+      const lineStart = source.lastIndexOf('\n', start - 1) + 1;
+      if (!standaloneMacroLead.test(source.slice(lineStart, start))) continue;
+      const offset =
+        tokens.lastIndex + (source[tokens.lastIndex] === '*' ? 1 : 0);
+      const end = macroEnd(
+        source,
+        offset,
+        discoveredBlockMacros[value.slice(1)],
+      );
+      if (end === undefined) continue;
+      const lineEnd = source.indexOf('\n', end);
+      if (
+        !headingLineRest.test(
+          source.slice(end, lineEnd < 0 ? undefined : lineEnd),
+        )
+      ) {
+        continue;
+      }
+      stack.push({
+        name: value.slice(1),
+        kind: 'macro',
+        start,
+        leaf: true,
+        block: true,
+        end,
+      });
     }
   }
   closeMacros(source.length);
   blocks.push(
-    ...findParagraphs(source, lineStarts, blocks, skipped, bodyStartLine),
+    ...findParagraphs(
+      source,
+      lineStarts,
+      blocks,
+      skipped,
+      bodyStartLine,
+      discoveredInlineMacros,
+    ),
   );
   return blocks.sort(
     (left, right) =>
@@ -646,12 +1135,8 @@ const paragraphBreak = new RegExp(
   String.raw`^\s*(?:\\(?:begin|end)\s*\{|\\(?:part|chapter|section|subsection|subsubsection|paragraph|subparagraph|notehead|proofstep|caption|captionof|maketitle|tableofcontents|newpage|clearpage|pagebreak|par|bigskip|medskip|smallskip|vspace|vskip|item)\b)`,
   'u',
 );
-/** A line holding only one command and its arguments, such as
- * `\lecture{1}{}{Title}{}`, typesets a heading or an entry, not prose.
- * Formatted text such as `\textbf{...}` is prose.
- */
-const commandOnly =
-  /^\s*\\(?!(?:text[a-z]*|emph|underline|href|url|mbox)\b)[A-Za-z@]+\*?(?:\s*(?:\[[^\]\n]*\]|\{(?:[^{}\n]|\{[^{}\n]*\})*\}))+\s*(?:%.*)?$/u;
+/** Match the leading command of a line holding an unrecognized command call. */
+const leadingCommand = /^([ \t]*)\\([A-Za-z@]+)\*?/u;
 /** A heading opening a line, displayed or run-in. */
 const headingStart = new RegExp(
   String.raw`^\s*\\(?:${[...Object.keys(headingCommands), 'paragraph', 'subparagraph'].join('|')})\b`,
@@ -736,6 +1221,7 @@ function findParagraphs(
   blocks: readonly SourceBlock[],
   skipped: readonly SourceLineRange[],
   bodyStartLine: number,
+  discoveredInlineMacros: ReadonlySet<string>,
 ): SourceBlock[] {
   const lines = source.split('\n');
   // 0: ordinary, 1: inside a displayed formula, 2: separator.
@@ -827,6 +1313,80 @@ function findParagraphs(
       if (!paragraphIgnorable.test(text)) end = line;
     }
     return end;
+  };
+  /** Parse an unrecognized standalone command invocation starting on `line`
+   * (such as `\cventry{...}\n  {...}` from an external class) across all of
+   * its consecutive `[...]` / `{...}` arguments, stopping at blank lines.
+   */
+  const standaloneCommandAt = (
+    line: number,
+  ):
+    | {
+        name: string;
+        indent: number;
+        startOffset: number;
+        endOffset: number;
+        startLine: number;
+        endLine: number;
+        braceArgs: number;
+      }
+    | undefined => {
+    const text = lines[line - 1];
+    const lead = leadingCommand.exec(text);
+    if (!lead) return undefined;
+    const indent = lead[1].length;
+    const name = lead[2];
+    if (
+      inlineFormattingCommands.has(name) ||
+      discoveredInlineMacros.has(name)
+    ) {
+      return undefined;
+    }
+    const startOffset = lineStarts[line - 1] + indent;
+    let cursor = lineStarts[line - 1] + lead[0].length;
+    let lastEnd = cursor;
+    let braceArgs = 0;
+    while (cursor < source.length) {
+      const next = skipArgGap(source, cursor);
+      if (next < 0 || next >= source.length) break;
+      const ch = source[next];
+      if (ch === '[') {
+        const end = groupEnd(source, next, '[', ']');
+        if (end === undefined) return undefined;
+        cursor = end;
+        lastEnd = end;
+      } else if (ch === '{') {
+        const end = groupEnd(source, next, '{', '}');
+        if (end === undefined) return undefined;
+        braceArgs += 1;
+        cursor = end;
+        lastEnd = end;
+      } else {
+        break;
+      }
+    }
+    if (braceArgs === 0) return undefined;
+    const lineEnd = source.indexOf('\n', lastEnd);
+    if (
+      !headingLineRest.test(
+        source.slice(lastEnd, lineEnd < 0 ? undefined : lineEnd),
+      )
+    ) {
+      return undefined;
+    }
+    const endLine = lineAt(Math.max(startOffset, lastEnd - 1));
+    for (let currentLine = line; currentLine <= endLine; currentLine += 1) {
+      if (role[currentLine] === 2) return undefined;
+    }
+    return {
+      name,
+      indent,
+      startOffset,
+      endOffset: lastEnd,
+      startLine: line,
+      endLine,
+      braceArgs,
+    };
   };
   let first = 0;
   let last = 0;
@@ -932,11 +1492,43 @@ function findParagraphs(
         first = line;
         last = line;
       }
-    } else if (commandOnly.test(text)) {
-      finish();
     } else {
-      if (first === 0) first = line;
-      last = line;
+      const command = standaloneCommandAt(line);
+      if (command) {
+        // An indented single-argument unknown command inside an open paragraph
+        // or list item (such as `\link{...}` from an external style) continues
+        // that item rather than breaking it.
+        const firstIndent =
+          first > 0 ? (/^[ \t]*/u.exec(lines[first - 1])?.[0].length ?? 0) : 0;
+        const continuesItem =
+          first > 0 &&
+          !nonRenderingCommands.has(command.name) &&
+          command.braceArgs === 1 &&
+          command.startLine === command.endLine &&
+          command.indent > firstIndent;
+        if (continuesItem) {
+          last = line;
+        } else {
+          finish();
+          if (
+            !nonRenderingCommands.has(command.name) &&
+            hasContent(command.startOffset, command.endOffset)
+          ) {
+            paragraphs.push({
+              kind: 'macro',
+              name: command.name,
+              startLine: command.startLine,
+              endLine: command.endLine,
+              startOffset: command.startOffset,
+              endOffset: command.endOffset,
+            });
+          }
+          line = command.endLine;
+        }
+      } else {
+        if (first === 0) first = line;
+        last = line;
+      }
     }
   }
   finish();

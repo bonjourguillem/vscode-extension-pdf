@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.6.20 (2026/12/07)
+
+- Automatically discover custom block and inline macros from the document
+  preamble and project-local `.sty`/`.tex` files (`\newcommand`,
+  `\renewcommand`, `\providecommand`, and `xparse` `\NewDocumentCommand`
+  variants):
+  - Multi-line and single-line custom block macros (such as `\cventry`,
+    `\cvproject`, `\cvsection`, or `\recommendation`) now copy their entire
+    invocation—including the opening macro and first argument—instead of
+    dropping the first line and turning later argument lines into partial
+    paragraphs.
+  - Custom inline helper macros (such as `\link{...}`) on continuation lines
+    stay inside their enclosing paragraph or `\item` instead of splitting it.
+- Handle unseen multi-line standalone macro invocations (for example from
+  external TeX Live classes such as `moderncv`) across balanced `[...]` and
+  `{...}` arguments so their first line is never dropped, and keep indented
+  single-argument continuation commands inside open list items.
+- Expand unit tests, local `.sty` SyncTeX tests, and the cross-engine
+  `block-coverage.tex` stress test (`pdfLaTeX`, `XeLaTeX`, `LuaLaTeX`) to cover
+  custom block and inline macros.
+
 ## 1.6.19 (2026/12/06)
 
 - Fix Shift block outlines skipping math-only or single-token list items (such

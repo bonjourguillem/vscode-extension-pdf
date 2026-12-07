@@ -2,7 +2,7 @@
   "name": "pdf-local",
   "displayName": "PDF Viewer for LaTeX",
   "description": "PDF viewer that maps selections in a LaTeX PDF back to the source with SyncTeX: copy or open the exact LaTeX with its file:line, copy whole blocks, and rebuild or refresh in place.",
-  "version": "1.6.19",
+  "version": "1.6.20",
   "publisher": "guillemmassague",
   "engines": {
     "vscode": "^1.134.0"
@@ -123,7 +123,7 @@
           "default": ""
         },
         "pdf-preview.blockCopy.enabled": {
-          "markdownDescription": "While Shift is held, outline LaTeX blocks (displayed formulas, diagrams, tables, listings, `\\notetheorem`, `\\noteidea`, statements such as an `exercise` environment or a paragraph led by `\\textbf{Theorem 1.6.}`, headings, paragraphs, list items, and captions). Shift+click copies the block under the pointer with its `path:lines` reference; Shift+drag copies the source from one block to another. Requires SyncTeX data beside the PDF.",
+          "markdownDescription": "While Shift is held, outline LaTeX blocks (displayed formulas, diagrams, tables, listings, `\\notetheorem`, `\\noteidea`, custom block macros such as `\\cventry`, statements such as an `exercise` environment or a paragraph led by `\\textbf{Theorem 1.6.}`, headings, paragraphs, list items, and captions). Shift+click copies the block under the pointer with its `path:lines` reference; Shift+drag copies the source from one block to another. Requires SyncTeX data beside the PDF.",
           "type": "boolean",
           "default": true
         },

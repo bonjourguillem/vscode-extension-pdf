@@ -68,6 +68,12 @@ A block is a small, self-contained unit worth pasting on its own:
 - statement boxes: `\notetheorem{...}{...}{...}`, `\noteidea{...}{...}`, and the
   environments `exercise`, `theorem`, `lemma`, `proposition`, `corollary`,
   `definition`, `claim`, `conjecture`, `parag`, and `subparag`;
+- custom block macros: user-defined macros taking one or more mandatory
+  arguments (declared via `\newcommand`, `\renewcommand`, `\providecommand`, or
+  `xparse` `\NewDocumentCommand` in the file's preamble or project-local
+  `.sty`/`.tex` files) whose bodies set their own block (such as `\cventry`,
+  `\cvproject`, `\cvsection`, or `\recommendation`), as well as standalone
+  multi-line macro calls from external classes such as `moderncv`;
 - headed statements: a paragraph led by a bold or emphasized statement name, such
   as `\par\medskip\noindent\textbf{Theorem 1.6.}` or `\emph{Example.}`, together
   with everything after it up to the first blank line outside environments opened
@@ -88,16 +94,19 @@ A headed statement that is too tall is offered as its first paragraph instead. A
 long paragraph with formulas is offered in parts instead: the text leading into
 each formula together with that formula, and the text after the last one. Proofs,
 lists, `solution`, `figure`, and other environments are not blocks themselves, but
-their paragraphs, items, captions, and formulas are. Headings and other lines
-holding only one command separate paragraphs. A heading followed by text on its
+their paragraphs, items, captions, and formulas are. Standalone non-rendering
+commands (such as metadata or TOC macros) separate paragraphs without producing
+blocks, while custom inline helper macros (such as `\link{...}`) stay inside the
+paragraph or list item they appear in. A heading followed by text on its
 line, such as `\notehead{Remark} It is believed...`, starts the paragraph of that
 text instead of being a block. A line opened by vertical spacing or an environment
 delimiter, such as `\par\medskip\noindent` or `\begin{quote}`, ends the paragraph
 before it, and any text after them starts the next.
 
 Blocks nest: Shift+click on a formula copies the formula, and on the text around
-it copies the paragraph. Nothing inside a formula, diagram, table, listing,
-`\notetheorem`, or `\noteidea` is offered separately. TeX typesets a macro's
+it copies the paragraph. Nothing inside a formula, diagram, table, listing, or
+block macro (`\notetheorem`, `\noteidea`, or a custom block macro) is offered
+separately. TeX typesets a macro's
 arguments only after reading all of them, so SyncTeX credits everything inside
 them to the macro's last line.
 

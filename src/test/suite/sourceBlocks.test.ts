@@ -419,6 +419,103 @@ $  $
 \end{itemize}`;
     assert.deepStrictEqual(findSourceBlocks(source), []);
   });
+
+  test('discovers custom block and inline macros from the preamble', () => {
+    const source = String.raw`\documentclass{article}
+\newcommand{\cvsection}[1]{\par\vspace{3pt}\textbf{#1}\par}
+\newcommand{\cventry}[2]{%
+  \par\vspace{2.5pt}%
+  \textbf{#1}\par
+  #2\par
+}
+\newcommand{\cvnote}[2][Note]{\par\textbf{#1:} #2\par}
+\newcommand{\link}[1]{\href{#1}{\underline{\textbf{link}}}}
+\newcommand{\tocnote}[2]{\addcontentsline{toc}{section}{#2}}
+\NewDocumentCommand{\xcard}{o m m}{\par\textbf{#2}\par #3\par}
+\begin{document}
+\cvsection{Experience}
+
+\cventry{Co-Founder, in charge of IT and web}
+  {Backyard Ultra Lausanne \sep February 2026 - Present \sep
+   \href{https://example.com}{\underline{example.com}}}
+\begin{itemize}
+  \item Built the site and live dashboard.
+        \link{https://example.com/live}
+\end{itemize}
+
+\cvnote[Tip]{Optional first argument works too.}
+\xcard[2026]{Title}
+  {Subtitle line.}
+
+\tocnote{1}{Hidden TOC entry}
+Prose after a metadata macro stays separate.
+\end{document}`;
+    assert.deepStrictEqual(
+      findSourceBlocks(source).map((block) => [
+        block.kind,
+        block.name,
+        block.startLine,
+        block.endLine,
+      ]),
+      [
+        ['macro', 'cvsection', 13, 13],
+        ['macro', 'cventry', 15, 17],
+        ['paragraph', 'item', 19, 20],
+        ['macro', 'cvnote', 23, 23],
+        ['macro', 'xcard', 24, 25],
+        ['macro', 'tocnote', 27, 27],
+        ['paragraph', 'paragraph', 28, 28],
+      ],
+    );
+    const entry = findSourceBlocks(source).find(
+      (block) => block.name === 'cventry',
+    ) as SourceBlock;
+    assert.ok(
+      sourceBlockExcerpt(source, entry, 25).text.startsWith(
+        '\\cventry{Co-Founder, in charge of IT and web}\n  {Backyard Ultra Lausanne',
+      ),
+    );
+  });
+
+  test('keeps unseen multi-line class macros whole and preserves indented item continuations', () => {
+    const source = String.raw`\cventry{Co-Founder, in charge of IT and web}
+  {Backyard Ultra Lausanne \sep February 2026 - Present \sep
+   \href{https://example.com}{\underline{example.com}}}
+\begin{itemize}
+  \item Built the platform.
+        \extlink{https://example.com}
+\end{itemize}
+\cvproject{Single-line project}{Personal \sep 2026}`;
+    assert.deepStrictEqual(
+      findSourceBlocks(source).map((block) => [
+        block.kind,
+        block.name,
+        block.startLine,
+        block.endLine,
+      ]),
+      [
+        ['macro', 'cventry', 1, 3],
+        ['paragraph', 'item', 5, 6],
+        ['macro', 'cvproject', 8, 8],
+      ],
+    );
+  });
+
+  test('does not split a paragraph around an inline use of a block-like macro', () => {
+    const source = String.raw`\newcommand{\mybox}[1]{\parbox{2cm}{#1}}
+\begin{document}
+Before \mybox{inside} after.
+\end{document}`;
+    assert.deepStrictEqual(
+      findSourceBlocks(source).map((block) => [
+        block.kind,
+        block.name,
+        block.startLine,
+        block.endLine,
+      ]),
+      [['paragraph', 'paragraph', 3, 3]],
+    );
+  });
 });
 
 suite('Source block excerpts', () => {

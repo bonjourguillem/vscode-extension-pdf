@@ -8,6 +8,9 @@
 \newenvironment{parag}[1]{\par\medskip\noindent\textbf{#1.}\ }{\par\medskip}
 \newenvironment{subparag}[1]{\par\smallskip\noindent\textit{#1.}\ }{\par\smallskip}
 \newcommand{\lang}[1]{\mathsf{#1}}
+\newcommand{\cvheading}[1]{\par\medskip\noindent\textbf{\MakeUppercase{#1}}\par\smallskip}
+\newcommand{\cventry}[2]{\par\smallskip\noindent\textbf{#1}\par\noindent #2\par}
+\newcommand{\extlink}[1]{\underline{\textbf{#1}}}
 
 \begin{document}
 
@@ -105,5 +108,17 @@ Define the partial assignment $\rho \in \{0, 1, *\}^n$ by fixing $\rho_\ell = x_
 Path(u, v, k):
     return true
 \end{verbatim}
+
+\subsection{Custom block and inline macros}
+
+\cvheading{Selected Experience}
+
+\cventry{Co-Founder, in charge of IT and web}
+  {Backyard Ultra Lausanne --- February 2026 -- Present ---
+   \extlink{backyardultralausanne.ch}}
+\begin{itemize}
+  \item Built registration, live standings, and race operations tooling.
+        \extlink{live-race}
+\end{itemize}
 
 \end{document}
