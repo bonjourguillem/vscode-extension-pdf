@@ -70,9 +70,11 @@ unverified match, explicit PDF-text copying, Alt+click diagram navigation, reada
 errors, stale toolbar messages, Shift-mode block outlines, Shift+click copying
 of a text-free diagram, Shift+drag copying of a paragraph-to-diagram range
 (including refusing a source saved after the PDF), the Tools menu above the block
-outlines, ignored rotation shortcuts, and view restoration after changed
-fingerprints, mixed page sizes, webview recreation, failed reloads, and fewer
-pages. This is not a substitute for platform-specific VS Code clipboard
+outlines, ignored rotation shortcuts, dark mode toggling (hue-preserving canvas
+filter without inverting the text layer, persistence across reloads, command
+toggling, `animate` canvas support, and live VS Code theme syncing), and view
+restoration after changed fingerprints, mixed page sizes, webview recreation,
+failed reloads, and fewer pages. This is not a substitute for platform-specific VS Code clipboard
 integration; that limitation is separate from the tested frontend/backend action
 flow.
 

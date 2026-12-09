@@ -83,6 +83,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('pdf.preview.refresh', () => {
       provider.refreshActivePreview();
     }),
+    vscode.commands.registerCommand('pdf.preview.toggleDarkMode', () => {
+      provider.toggleDarkModeActivePreview();
+    }),
     vscode.commands.registerCommand('pdf.preview.buildDocument', async () => {
       try {
         await buildCurrentDocument(provider);

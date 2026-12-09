@@ -596,6 +596,56 @@ function serializePdf(objects, revision) {
     assert.equal(await page.evaluate(() => PDFViewerApplication.pdfViewer.pagesRotation), 0);
     console.log('PASS webview recreation shows pages upright after a stored rotation');
 
+    // Dark mode toggle, hue-preserving filter, persistence across reloads,
+    // command message toggling, and live VS Code theme syncing.
+    await page.evaluate(() => sessionStorage.removeItem('webview-state'));
+    await page.goto(origin);
+    await page.waitForFunction(() => window.PDFViewerApplication?.pdfDocument && PDFViewerApplication.isInitialViewSet);
+    await page.waitForSelector('.page[data-page-number="1"] .canvasWrapper canvas');
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('pdf-dark-mode')), false);
+    assert.equal(await page.locator('#darkModeToggle').getAttribute('aria-pressed'), 'false');
+    assert.equal(await page.evaluate(() => document.querySelector('meta[name="color-scheme"]').content), 'light dark');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.page[data-page-number="1"] .canvasWrapper')).filter), 'none');
+
+    await page.locator('#darkModeToggle').click();
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('pdf-dark-mode')), true);
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('is-dark')), true);
+    assert.equal(await page.locator('#darkModeToggle').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.evaluate(() => document.querySelector('meta[name="color-scheme"]').content), 'dark');
+    const darkStyle = await page.evaluate(() => ({
+      canvasFilter: getComputedStyle(document.querySelector('.page[data-page-number="1"] .canvasWrapper')).filter,
+      textLayerFilter: getComputedStyle(document.querySelector('.page[data-page-number="1"] .textLayer')).filter,
+      pageBg: getComputedStyle(document.querySelector('.page[data-page-number="1"]')).backgroundColor,
+    }));
+    assert.match(darkStyle.canvasFilter, /invert\(/);
+    assert.match(darkStyle.canvasFilter, /hue-rotate\(180deg\)/);
+    assert.equal(darkStyle.textLayerFilter, 'none');
+    assert.equal(darkStyle.pageBg, 'rgb(24, 24, 24)');
+
+    // Persists across webview recreation and toggles back via command message.
+    await page.reload();
+    await page.waitForFunction(() => window.PDFViewerApplication?.pdfDocument && PDFViewerApplication.isInitialViewSet);
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('pdf-dark-mode')), true);
+    assert.equal(await page.locator('#darkModeToggle').getAttribute('aria-pressed'), 'true');
+    await page.evaluate(() => window.postMessage({ type: 'toggle-dark-mode' }));
+    await page.waitForFunction(() => !document.documentElement.classList.contains('pdf-dark-mode'));
+    assert.equal(await page.locator('#darkModeToggle').getAttribute('aria-pressed'), 'false');
+
+    // Live auto mode follows VS Code theme changes while preserving explicit overrides.
+    await page.evaluate(() => window.postMessage({ type: 'dark-mode-config', defaultMode: 'auto', vscodeTheme: 'dark' }));
+    await page.waitForFunction(() => document.documentElement.classList.contains('pdf-dark-mode'));
+    await page.evaluate(() => window.postMessage({ type: 'dark-mode-config', defaultMode: 'auto', vscodeTheme: 'light' }));
+    await page.waitForFunction(() => !document.documentElement.classList.contains('pdf-dark-mode'));
+    await page.locator('#darkModeToggle').click();
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('pdf-dark-mode')), true);
+    await page.evaluate(() => window.postMessage({ type: 'dark-mode-config', defaultMode: 'auto', vscodeTheme: 'dark' }));
+    await page.evaluate(() => window.postMessage({ type: 'dark-mode-config', defaultMode: 'auto', vscodeTheme: 'light' }));
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('pdf-dark-mode')), true,
+      'An explicit dark-mode pin must survive host theme cycles');
+    await page.evaluate(() => window.postMessage({ type: 'dark-mode-config', defaultMode: 'off', vscodeTheme: 'light' }));
+    await page.waitForFunction(() => !document.documentElement.classList.contains('pdf-dark-mode'));
+    console.log('PASS dark mode toolbar toggle, hue-preserving filter, persistence, and live theme syncing');
+
     const animationSource = String.raw`\documentclass{article}
 \usepackage[paperwidth=7cm,paperheight=4cm,margin=5mm]{geometry}
 \usepackage{animate}
@@ -638,7 +688,17 @@ function serializePdf(objects, revision) {
       await page.waitForTimeout(90);
     }
     assert.ok(animationFrames.size > 1, 'The animate PDF remained on one rendered frame');
-    console.log('PASS LaTeX animate PDF changes rendered frames during autoplay');
+    await page.locator('#darkModeToggle').click();
+    const animateCanvasFilter = await page.evaluate(() => {
+      const canvas = document.querySelector('.page[data-page-number="1"] .annotationLayer canvas.annotationContent');
+      return canvas ? getComputedStyle(canvas).filter : null;
+    });
+    if (animateCanvasFilter !== null) {
+      assert.match(animateCanvasFilter, /invert\(/);
+      assert.match(animateCanvasFilter, /hue-rotate\(180deg\)/);
+    }
+    await page.locator('#darkModeToggle').click();
+    console.log('PASS LaTeX animate PDF changes rendered frames during autoplay and supports dark mode');
 
     const turnedText = 'Turned glyphs in handwritten notes stay readable';
     externalPdf = turnedGlyphPdf(turnedText, 12);

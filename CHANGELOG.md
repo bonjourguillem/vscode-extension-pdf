@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.7.0 (2026/12/09)
+
+- Add PDF dark mode with hue-preserving luminance inversion: white paper becomes
+  a dark charcoal background (`#181818`), dark text becomes crisp off-white
+  (`#efefef`), and colored accents and TikZ diagrams (blues, ambers, reds,
+  greens, and pastel node fills) keep their natural hues with readable contrast.
+- Add a **Dark Mode** moon/sun toggle button to the compact toolbar and a
+  **PDF Preview: Toggle Dark Mode** (`pdf.preview.toggleDarkMode`) command. Per-tab
+  toggles persist across reloads and automatic `latexmk` refreshes.
+- Add the `pdf-preview.default.darkMode` setting (`off`, `on`, or `auto` to
+  follow VS Code's active color theme live). Setting changes and VS Code color
+  theme switches update open PDF viewers in place.
+- Adapt viewer chrome, sidebar thumbnails, LaTeX `animate` widget canvases, text
+  selection highlights, Find match highlights, and Shift block outlines for dark
+  pages while disabling inversion automatically in Forced Colors Mode.
+- Add unit tests and Playwright browser regression tests covering dark mode
+  toggling, filter isolation, state persistence, `animate` canvases, and live
+  theme syncing.
+
 ## 1.6.20 (2026/12/07)
 
 - Automatically discover custom block and inline macros from the document

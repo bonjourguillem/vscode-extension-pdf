@@ -23,6 +23,29 @@ import {
 
 const MAX_SOURCE_PROBES = 128;
 
+export type DarkModeSetting = 'off' | 'on' | 'auto';
+export type HostTheme = 'light' | 'dark' | 'system';
+
+export function normalizeDarkModeSetting(value: unknown): DarkModeSetting {
+  if (value === 'on' || value === 'auto') {
+    return value;
+  }
+  return 'off';
+}
+
+export function detectHostTheme(): HostTheme {
+  const windowApi = vscode.window as Partial<typeof vscode.window> | undefined;
+  const themeKind = vscode.ColorThemeKind as
+    Partial<typeof vscode.ColorThemeKind> | undefined;
+  const kind = windowApi?.activeColorTheme?.kind;
+  if (kind === undefined || !themeKind) {
+    return 'system';
+  }
+  return kind === themeKind.Dark || kind === themeKind.HighContrast
+    ? 'dark'
+    : 'light';
+}
+
 function escapeAttribute(value: string | vscode.Uri): string {
   return value.toString().replace(/"/g, '&quot;');
 }
@@ -99,6 +122,7 @@ export class PdfPreview extends Disposable {
             break;
           }
           case 'webview-ready': {
+            this.postDarkModeConfig();
             void this.updateFreshness();
             this.scheduleSourceBlocks();
             break;
@@ -204,6 +228,18 @@ export class PdfPreview extends Disposable {
     );
     this._register(vscode.workspace.onDidSaveTextDocument(documentChanged));
     this._register(vscode.workspace.onDidCloseTextDocument(documentChanged));
+    this._register(
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        if (event.affectsConfiguration('pdf-preview.default.darkMode')) {
+          this.postDarkModeConfig();
+        }
+      }),
+    );
+    this._register(
+      vscode.window.onDidChangeActiveColorTheme(() => {
+        this.postDarkModeConfig();
+      }),
+    );
 
     this.webviewEditor.webview.html = this.getWebviewContents();
     this.update();
@@ -220,6 +256,24 @@ export class PdfPreview extends Disposable {
       this.scheduleFreshness();
       this.scheduleSourceBlocks();
     }
+  }
+
+  public toggleDarkMode(): void {
+    if (this._previewState !== 'Disposed') {
+      this.webviewEditor.webview.postMessage({ type: 'toggle-dark-mode' });
+    }
+  }
+
+  private postDarkModeConfig(): void {
+    if (this._previewState === 'Disposed') {
+      return;
+    }
+    const config = vscode.workspace.getConfiguration('pdf-preview');
+    this.webviewEditor.webview.postMessage({
+      type: 'dark-mode-config',
+      defaultMode: normalizeDarkModeSetting(config.get('default.darkMode')),
+      vscodeTheme: detectHostTheme(),
+    });
   }
 
   public reveal(): void {
@@ -768,12 +822,14 @@ export class PdfPreview extends Disposable {
         'pdf.sandbox.mjs',
       ).toString(),
       path: docPath.toString(),
+      vscodeTheme: detectHostTheme(),
       defaults: {
         cursor: config.get('default.cursor') as string,
         scale: config.get('default.scale') as string,
         sidebar: config.get('default.sidebar') as boolean,
         scrollMode: config.get('default.scrollMode') as string,
         spreadMode: config.get('default.spreadMode') as string,
+        darkMode: normalizeDarkModeSetting(config.get('default.darkMode')),
       },
     };
 
@@ -784,10 +840,27 @@ export class PdfPreview extends Disposable {
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="google" content="notranslate">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src ${cspSource}; worker-src blob: ${cspSource}; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cspSource}; style-src 'unsafe-inline' ${cspSource}; img-src blob: data: ${cspSource}; font-src data: ${cspSource};">
 <meta id="pdf-preview-config" data-config="${escapeAttribute(
       JSON.stringify(settings),
     )}">
+<script>
+(() => {
+  const config = JSON.parse(document.getElementById('pdf-preview-config').dataset.config)
+  const mode = config.defaults && config.defaults.darkMode
+  const host = config.vscodeTheme
+  const dark = mode === 'on' || (mode === 'auto' && (
+    host === 'dark' || (host !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+  ))
+  document.documentElement.classList.toggle('pdf-dark-mode', dark)
+  document.documentElement.classList.toggle('is-dark', dark)
+  const meta = document.querySelector('meta[name="color-scheme"]')
+  if (meta) {
+    meta.content = dark ? 'dark' : 'light dark'
+  }
+})()
+</script>
 <script>
 document.addEventListener('webviewerloaded', () => {
   const config = JSON.parse(document.getElementById('pdf-preview-config').dataset.config)
@@ -846,6 +919,9 @@ document.addEventListener('webviewerloaded', () => {
     const toolbarButtons = `
       <button id="recompile" class="toolbarButton" hidden aria-label="Recompile document" title="Recompile saved sources" tabindex="0">
         <span>Recompile</span>
+      </button>
+      <button id="darkModeToggle" class="toolbarButton" type="button" aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode" tabindex="0">
+        <span>Dark Mode</span>
       </button>
       <button id="refresh" class="toolbarButton" title="Refresh PDF (Cmd+R)" tabindex="0">
         <span>Refresh PDF</span>

@@ -19,6 +19,16 @@ body {
   mask-image: url(web/images/toolbarButton-refresh.svg);
 }
 
+#darkModeToggle::before {
+  -webkit-mask-image: url(web/images/toolbarButton-darkMode.svg);
+  mask-image: url(web/images/toolbarButton-darkMode.svg);
+}
+
+:root.pdf-dark-mode #darkModeToggle::before {
+  -webkit-mask-image: url(web/images/toolbarButton-lightMode.svg);
+  mask-image: url(web/images/toolbarButton-lightMode.svg);
+}
+
 /* The local viewer keeps document editing, printing, and export out of its
    compact toolbar while retaining the elements expected by PDF.js. */
 #editorModeButtons,
@@ -109,7 +119,7 @@ body {
 }
 
 .latexSourceActionsStatus.error {
-  color: #d9534f;
+  color: var(--pdf-error-color);
 }
 
 #pdfFreshnessStatus {
@@ -117,7 +127,7 @@ body {
   max-width: min(235px, 25vw);
   margin: 1px 5px;
   overflow: hidden;
-  color: var(--vscode-editorWarning-foreground, #b77900);
+  color: var(--vscode-editorWarning-foreground, var(--pdf-warning-color));
   font: 11px/18px system-ui, sans-serif;
   text-overflow: ellipsis;
   vertical-align: top;
@@ -131,7 +141,94 @@ body {
 /* Keep the document controls compact so the PDF gets more vertical space.
    Labeled buttons are Tools menu items and keep their full width. */
 :root {
+  color-scheme: light dark;
   --pdf-preview-toolbar-height: 20px;
+  --pdf-dark-page-bg: rgb(24 24 24);
+  --pdf-dark-filter: invert(0.9) hue-rotate(180deg) brightness(1.03)
+    contrast(1.02) saturate(1.15);
+  --pdf-error-color-light: #c9302c;
+  --pdf-error-color-dark: #ff7b72;
+  --pdf-error-color: var(--pdf-error-color-light);
+  --pdf-warning-color-light: #9a6700;
+  --pdf-warning-color-dark: #e5b54c;
+  --pdf-warning-color: var(--pdf-warning-color-light);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --pdf-error-color: var(--pdf-error-color-dark);
+    --pdf-warning-color: var(--pdf-warning-color-dark);
+  }
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --pdf-error-color: light-dark(
+      var(--pdf-error-color-light),
+      var(--pdf-error-color-dark)
+    );
+    --pdf-warning-color: light-dark(
+      var(--pdf-warning-color-light),
+      var(--pdf-warning-color-dark)
+    );
+  }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+/* Dark mode for PDF pages: invert luminance from white paper to charcoal while
+   rotating hue 180 deg so blues, ambers, reds, and diagram accents keep their
+   natural hues. Applied to page canvases, LaTeX animate annotation canvases,
+   and sidebar thumbnails while leaving text selection, Find highlights, and
+   Shift block outlines uninverted. */
+:root.pdf-dark-mode .pdfViewer .page {
+  --page-bg-color: var(--pdf-dark-page-bg);
+}
+
+:root.pdf-dark-mode .pdfViewer .canvasWrapper,
+:root.pdf-dark-mode .pdfViewer .annotationLayer canvas.annotationContent,
+:root.pdf-dark-mode .thumbnailImage {
+  filter: var(--pdf-dark-filter);
+}
+
+:root.pdf-dark-mode .thumbnail {
+  background-color: var(--pdf-dark-page-bg);
+}
+
+:root.pdf-dark-mode .textLayer .highlight {
+  --highlight-bg-color: rgb(255 180 0 / 0.34);
+  --highlight-selected-bg-color: rgb(72 210 110 / 0.38);
+}
+
+:root.pdf-dark-mode .textLayer ::selection {
+  background: rgb(86 156 255 / 0.36);
+}
+
+:root.pdf-dark-mode .textLayer ::-moz-selection {
+  background: rgb(86 156 255 / 0.36);
+}
+
+:root.pdf-dark-mode .latexBlockRegion {
+  border-color: rgba(110, 175, 255, 0.45);
+}
+
+:root.pdf-dark-mode .latexBlockRegion.current {
+  border-color: rgba(110, 175, 255, 0.92);
+  background: rgba(110, 175, 255, 0.14);
+}
+
+@media (forced-colors: active) {
+  :root.pdf-dark-mode .pdfViewer .canvasWrapper,
+  :root.pdf-dark-mode .pdfViewer .annotationLayer canvas.annotationContent,
+  :root.pdf-dark-mode .thumbnailImage {
+    filter: none;
+  }
 }
 
 #toolbarContainer,
@@ -379,5 +476,5 @@ body {
 }
 
 #latexBlockStatus.error {
-  color: #d9534f;
+  color: var(--pdf-error-color);
 }

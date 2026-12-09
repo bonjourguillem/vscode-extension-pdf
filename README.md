@@ -140,8 +140,18 @@ Whenever the agent finishes compiling:
 
 ![Annotated compact toolbar showing the slim layout, Recompile warning, Recompile button, and in-place Refresh button](docs/images/toolbar.png)
 
-### 4. Rendering extras
+### 4. Dark mode and rendering extras
 
+- **Hue-preserving PDF dark mode:** Click the moon/sun button in the toolbar or
+  run **PDF Preview: Toggle Dark Mode** (`pdf.preview.toggleDarkMode`) to switch
+  between original paper colors and dark mode without reloading the PDF. Light
+  backgrounds turn into a dark charcoal canvas (`#181818`) and dark text turns
+  crisp off-white (`#efefef`), while a 180° hue rotation preserves the natural
+  hues of blue headings, amber accents, TikZ diagrams, pastel node fills,
+  sidebar thumbnails, and `animate` frames. Text selection, Find highlights, and
+  Shift block outlines stay uninverted and adapt their contrast for dark pages.
+  Configure `pdf-preview.default.darkMode` as `off` (default), `on`, or `auto`
+  (follow VS Code's active color theme).
 - Bundles **PDF.js 4.10.38** with its scripting sandbox enabled, so interactive
   animations built with the LaTeX `animate` package play (`autoplay` and
   `loop`).
@@ -234,6 +244,7 @@ compete for the `pdf.preview` editor.
 | `pdf-preview.default.sidebar`    | `false`    | Show the sidebar when a PDF opens.                                                        |
 | `pdf-preview.default.scrollMode` | `vertical` | `vertical`, `horizontal` or `wrapped`.                                                    |
 | `pdf-preview.default.spreadMode` | `none`     | `none`, `odd` or `even`.                                                                  |
+| `pdf-preview.default.darkMode`   | `off`      | Initial dark mode for PDF pages: `off`, `on`, or `auto` (follow VS Code's color theme).   |
 | `pdf-preview.synctex.executable` | empty      | Fallback `synctex` executable when the built-in parser cannot resolve a selection.        |
 | `pdf-preview.blockCopy.enabled`  | `true`     | Outline and copy blocks while Shift is held.                                              |
 | `pdf-preview.blockCopy.maxLines` | `25`       | Longest block copied in full; `0` copies every line.                                      |
@@ -262,7 +273,7 @@ Antigravity) rather than written manually by hand.
 Instead of hand-coding the SyncTeX parser and viewer glue, my focus has been on
 designing the workflow, catching real failure modes on dense math and CS
 coursework PDFs, and maintaining automated verification so agent changes stay
-reliable: **291 unit tests**, **25 headless Chromium browser tests** driving the
+reliable: **303 unit tests**, **26 headless Chromium browser tests** driving the
 real webview and production SyncTeX backend, real LaTeX compilation fixtures
 (`pdfLaTeX`, `XeLaTeX`, `LuaLaTeX`), and whole-PDF corpus regression checks.
 

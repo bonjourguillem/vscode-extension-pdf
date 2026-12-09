@@ -2,7 +2,7 @@
   "name": "pdf-local",
   "displayName": "PDF Viewer for LaTeX",
   "description": "PDF viewer that maps selections in a LaTeX PDF back to the source with SyncTeX: copy or open the exact LaTeX with its file:line, copy whole blocks, and rebuild or refresh in place.",
-  "version": "1.6.20",
+  "version": "1.7.0",
   "publisher": "guillemmassague",
   "engines": {
     "vscode": "^1.134.0"
@@ -45,6 +45,11 @@
       {
         "command": "pdf.preview.buildDocument",
         "title": "Build Current LaTeX Document",
+        "category": "PDF Preview"
+      },
+      {
+        "command": "pdf.preview.toggleDarkMode",
+        "title": "Toggle Dark Mode",
         "category": "PDF Preview"
       }
     ],
@@ -115,6 +120,21 @@
             "none",
             "odd",
             "even"
+          ]
+        },
+        "pdf-preview.default.darkMode": {
+          "markdownDescription": "The default dark mode behavior for PDF pages. `off` renders original PDF colors, `on` renders a dark background with light text while preserving diagram and accent hues, and `auto` follows VS Code's active color theme.",
+          "type": "string",
+          "default": "off",
+          "enum": [
+            "off",
+            "on",
+            "auto"
+          ],
+          "enumDescriptions": [
+            "Render PDF pages with their original colors unless toggled in the viewer.",
+            "Render PDF pages with a dark background, light text, and hue-preserving colors.",
+            "Follow VS Code's active color theme (dark PDF in dark themes, original colors in light themes)."
           ]
         },
         "pdf-preview.synctex.executable": {

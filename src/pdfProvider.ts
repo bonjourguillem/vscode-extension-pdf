@@ -53,6 +53,12 @@ export class PdfCustomProvider implements vscode.CustomReadonlyEditorProvider {
     }
   }
 
+  public toggleDarkModeActivePreview(): void {
+    if (this._activePreview) {
+      this._activePreview.toggleDarkMode();
+    }
+  }
+
   public hasOpenPreview(resource: vscode.Uri): boolean {
     return Array.from(this._previews).some(
       (preview) => preview.resourceUri.toString() === resource.toString(),
