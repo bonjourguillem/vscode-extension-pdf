@@ -159,6 +159,8 @@ Whenever the agent finishes compiling:
   lecture notes) use snapped glyph transforms and merged word runs so zooming
   stays fast and text selects as whole words.
 
+![Toggling dark mode from the toolbar switches the viewer and PDF page to a dark charcoal canvas with crisp light text while preserving blue and amber hues in headings and TikZ diagrams](docs/images/dark-mode.gif)
+
 ## Keyboard and mouse
 
 | Action                                  | macOS                   | Windows and Linux       |
